@@ -21,8 +21,12 @@ class FleetTrackingController extends Controller
     public function index(Request $request)
     {
         $token = session('armada_access_token');
-        $res = $this->api->getFleetLocations($token);
-        $drivers = $res['data']['drivers'] ?? [];
+        $fleetRes = $this->api->getFleetLocations($token);
+        $deliveriesRes = $this->api->getDeliveries($token);
+
+        $fleetDrivers = $this->api->extractList($fleetRes, 'drivers');
+        $deliveries = $this->api->extractList($deliveriesRes, 'deliveries');
+        $drivers = $this->api->collectDrivers($fleetDrivers, $deliveries);
 
         return view('admin.fleet.index', [
             'drivers' => $drivers,
@@ -36,12 +40,17 @@ class FleetTrackingController extends Controller
     public function locationsApi()
     {
         $token = session('armada_access_token');
-        $res = $this->api->getFleetLocations($token);
+        $fleetRes = $this->api->getFleetLocations($token);
+        $deliveriesRes = $this->api->getDeliveries($token);
+
+        $fleetDrivers = $this->api->extractList($fleetRes, 'drivers');
+        $deliveries = $this->api->extractList($deliveriesRes, 'deliveries');
+        $drivers = $this->api->collectDrivers($fleetDrivers, $deliveries);
 
         return response()->json([
-            'success' => $res['success'],
-            'drivers' => $res['data']['drivers'] ?? [],
-            'count' => $res['data']['count'] ?? 0,
+            'success' => $fleetRes['success'] ?? false,
+            'drivers' => $drivers,
+            'count' => count($drivers),
             'timestamp' => now()->toIso8601String(),
         ]);
     }

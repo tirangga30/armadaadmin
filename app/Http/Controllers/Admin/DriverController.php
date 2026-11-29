@@ -21,23 +21,28 @@ class DriverController extends Controller
     public function index(Request $request)
     {
         $token = session('armada_access_token');
-        $res = $this->api->getFleetLocations($token);
-        $drivers = $res['data']['drivers'] ?? [];
+        $fleetRes = $this->api->getFleetLocations($token);
+        $deliveriesRes = $this->api->getDeliveries($token);
 
-        $search = strtolower($request->query('search', ''));
-        $statusFilter = strtoupper($request->query('status', 'ALL'));
+        $drivers = $this->api->collectDrivers(
+            $this->api->extractList($fleetRes, 'drivers'),
+            $this->api->extractList($deliveriesRes, 'deliveries')
+        );
+
+        $search = strtolower((string) $request->query('search', ''));
+        $statusFilter = strtoupper((string) $request->query('status', 'ALL'));
 
         $filtered = array_filter($drivers, function ($d) use ($search, $statusFilter) {
-            $name = strtolower($d['driverName'] ?? '');
-            $code = strtolower($d['employeeCode'] ?? '');
-            $plate = strtolower($d['plateNumber'] ?? '');
+            $name = strtolower((string) ($d['driverName'] ?? ''));
+            $code = strtolower((string) ($d['employeeCode'] ?? ''));
+            $plate = strtolower((string) ($d['plateNumber'] ?? ''));
 
             $matchesSearch = empty($search) ||
                 str_contains($name, $search) ||
                 str_contains($code, $search) ||
                 str_contains($plate, $search);
 
-            $matchesStatus = ($statusFilter === 'ALL') || (strtoupper($d['operationalStatus'] ?? '') === $statusFilter);
+            $matchesStatus = ($statusFilter === 'ALL') || (strtoupper((string) ($d['operationalStatus'] ?? '')) === $statusFilter);
 
             return $matchesSearch && $matchesStatus;
         });
@@ -56,8 +61,13 @@ class DriverController extends Controller
     public function show(string $id, Request $request)
     {
         $token = session('armada_access_token');
-        $res = $this->api->getFleetLocations($token);
-        $drivers = $res['data']['drivers'] ?? [];
+        $fleetRes = $this->api->getFleetLocations($token);
+        $deliveriesRes = $this->api->getDeliveries($token);
+
+        $drivers = $this->api->collectDrivers(
+            $this->api->extractList($fleetRes, 'drivers'),
+            $this->api->extractList($deliveriesRes, 'deliveries')
+        );
 
         $driver = null;
         foreach ($drivers as $d) {
@@ -67,9 +77,8 @@ class DriverController extends Controller
             }
         }
 
-        // Fetch location history
-        $historyRes = $this->api->getDriverLocationHistory($id, ['limit' => 20], $token);
-        $history = $historyRes['data']['locations'] ?? [];
+        $historyRes = $this->api->getDriverLocationHistory($id, ['limit' => 50], $token);
+        $history = $this->api->extractList($historyRes, 'locations');
 
         return view('admin.drivers.show', [
             'driver' => $driver,

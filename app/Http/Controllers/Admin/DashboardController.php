@@ -23,11 +23,14 @@ class DashboardController extends Controller
         $token = session('armada_access_token');
         $user = session('armada_user');
 
-        // Fetch Live Fleet
         $fleetRes = $this->api->getFleetLocations($token);
-        $fleetData = $fleetRes['data'] ?? [];
-        $drivers = $fleetData['drivers'] ?? [];
-        $totalDrivers = $fleetData['count'] ?? count($drivers);
+        $fleetDrivers = $this->api->extractList($fleetRes, 'drivers');
+
+        $deliveriesRes = $this->api->getDeliveries($token);
+        $deliveries = $this->api->extractList($deliveriesRes, 'deliveries');
+
+        $drivers = $this->api->collectDrivers($fleetDrivers, $deliveries);
+        $totalDrivers = count($drivers);
 
         $availableDrivers = 0;
         $activeDeliveryDrivers = 0;
@@ -35,39 +38,41 @@ class DashboardController extends Controller
 
         foreach ($drivers as $d) {
             $status = strtoupper($d['operationalStatus'] ?? '');
-            if (in_array($status, ['AVAILABLE', 'ONLINE'])) {
+            if (in_array($status, ['AVAILABLE', 'ONLINE'], true)) {
                 $availableDrivers++;
-            } elseif (in_array($status, ['ASSIGNED', 'DRIVING', 'ARRIVED', 'DELIVERING'])) {
+            } elseif (in_array($status, ['ON_DELIVERY', 'ASSIGNED', 'DRIVING', 'ARRIVED', 'DELIVERING', 'UNLOADING'], true)) {
                 $activeDeliveryDrivers++;
             } else {
                 $offlineDrivers++;
             }
         }
 
-        // Fetch Emergencies
+        $activeDeliveriesCount = count(array_filter($deliveries, function ($del) {
+            return in_array(strtoupper($del['status'] ?? ''), ['ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED', 'UNLOADING'], true);
+        }));
+
         $emergenciesRes = $this->api->getEmergencies($token);
-        $emergenciesList = $emergenciesRes['data']['emergencies'] ?? [];
+        $emergenciesList = $this->api->extractList($emergenciesRes, 'emergencies');
         $activeEmergencies = array_filter($emergenciesList, function ($e) {
             return strtoupper($e['status'] ?? '') === 'TRIGGERED';
         });
 
-        // Fetch Conflicts
         $conflictsRes = $this->api->getConflicts($token);
-        $conflictsList = $conflictsRes['data'] ?? [];
-        $unresolvedConflicts = is_array($conflictsList) ? count($conflictsList) : 0;
+        $conflictsList = $this->api->extractList($conflictsRes, 'conflicts');
+        $unresolvedConflicts = count($conflictsList);
 
-        // Fetch System Health
         $healthRes = $this->api->getReadiness();
         $healthInfo = $healthRes['data']['info'] ?? [];
         $livenessRes = $this->api->getLiveness();
-        $uptimeSeconds = $livenessRes['data']['uptime'] ?? 0;
+        $uptimeSeconds = (float) ($livenessRes['data']['uptime'] ?? 0);
 
-        // Format metrics
         $metrics = [
             'totalDrivers' => $totalDrivers,
             'availableDrivers' => $availableDrivers,
             'activeDeliveryDrivers' => $activeDeliveryDrivers,
             'offlineDrivers' => $offlineDrivers,
+            'totalDeliveriesCount' => count($deliveries),
+            'activeDeliveriesCount' => $activeDeliveriesCount,
             'activeEmergenciesCount' => count($activeEmergencies),
             'totalEmergenciesCount' => count($emergenciesList),
             'unresolvedConflicts' => $unresolvedConflicts,
@@ -85,6 +90,7 @@ class DashboardController extends Controller
             'user' => $user,
             'metrics' => $metrics,
             'drivers' => $drivers,
+            'recentDeliveries' => array_slice($deliveries, 0, 5),
             'recentEmergencies' => array_slice($emergenciesList, 0, 5),
             'activeEmergencies' => array_values($activeEmergencies),
         ]);
@@ -100,8 +106,8 @@ class DashboardController extends Controller
         $emergenciesRes = $this->api->getEmergencies($token);
         $healthRes = $this->api->getReadiness();
 
-        $drivers = $fleetRes['data']['drivers'] ?? [];
-        $emergencies = $emergenciesRes['data']['emergencies'] ?? [];
+        $drivers = $this->api->extractList($fleetRes, 'drivers');
+        $emergencies = $this->api->extractList($emergenciesRes, 'emergencies');
         $activeEmergencies = array_values(array_filter($emergencies, fn($e) => strtoupper($e['status'] ?? '') === 'TRIGGERED'));
 
         return response()->json([

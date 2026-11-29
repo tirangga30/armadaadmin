@@ -67,8 +67,13 @@ class ArmadaApiClient
                 ];
             }
 
-            $errorMessage = $json['error']['message'] ?? $response->body() ?: 'Request failed with status ' . $response->status();
-            $errorCode = $json['error']['code'] ?? 'HTTP_' . $response->status();
+            $rawMessage = $json['error']['message'] ?? $json['message'] ?? $response->body();
+            if (is_array($rawMessage)) {
+                $errorMessage = implode(', ', array_map(fn($item) => is_scalar($item) ? (string) $item : json_encode($item), $rawMessage));
+            } else {
+                $errorMessage = (string) ($rawMessage ?: 'Request failed with status ' . $response->status());
+            }
+            $errorCode = (string) ($json['error']['code'] ?? 'HTTP_' . $response->status());
 
             Log::warning("Armada API Error [{$method} {$path}]: {$errorCode} - {$errorMessage}", [
                 'status' => $response->status(),
@@ -99,6 +104,138 @@ class ArmadaApiClient
                 'requestId' => null,
             ];
         }
+    }
+
+    /**
+     * Extract a list of associative items from an API response payload,
+     * supporting both wrapped payloads (e.g. data.conflicts) and direct lists.
+     */
+    public function extractList(array $response, string $key): array
+    {
+        $data = $response['data'] ?? null;
+
+        if (!is_array($data)) {
+            return [];
+        }
+
+        if (array_key_exists($key, $data)) {
+            $items = $data[$key];
+            return is_array($items) ? array_values(array_filter($items, 'is_array')) : [];
+        }
+
+        return array_is_list($data) ? array_values(array_filter($data, 'is_array')) : [];
+    }
+
+    /**
+     * Merge drivers from live fleet telemetry and deliveries so all known backend
+     * drivers appear with their latest coordinates and vehicle plate when available.
+     */
+    public function collectDrivers(array $fleetDrivers, array $deliveries): array
+    {
+        $byId = [];
+        $vehiclePlates = [];
+
+        foreach ($deliveries as $del) {
+            $veh = $del['vehicle'] ?? null;
+            if (is_array($veh) && !empty($veh['id']) && !empty($veh['plateNumber'])) {
+                $vehiclePlates[$veh['id']] = $veh['plateNumber'];
+            }
+        }
+
+        foreach ($fleetDrivers as $drv) {
+            $id = $drv['driverId'] ?? ($drv['id'] ?? null);
+            if (!$id) {
+                continue;
+            }
+            if (empty($drv['plateNumber']) && !empty($drv['activeVehicleId']) && isset($vehiclePlates[$drv['activeVehicleId']])) {
+                $drv['plateNumber'] = $vehiclePlates[$drv['activeVehicleId']];
+            }
+            $byId[$id] = $drv;
+        }
+
+        foreach ($deliveries as $del) {
+            $drv = $del['driver'] ?? null;
+            if (!is_array($drv) || empty($drv['id'])) {
+                continue;
+            }
+            $id = $drv['id'];
+            $plate = $del['vehicle']['plateNumber'] ?? null;
+            if (!isset($byId[$id])) {
+                $byId[$id] = [
+                    'driverId' => $id,
+                    'userId' => $drv['userId'] ?? null,
+                    'driverName' => $drv['displayName'] ?? 'Driver',
+                    'employeeCode' => $drv['employeeCode'] ?? '-',
+                    'phone' => $drv['phone'] ?? null,
+                    'operationalStatus' => $drv['operationalStatus'] ?? 'OFFLINE',
+                    'activeVehicleId' => $drv['activeVehicleId'] ?? ($del['vehicleId'] ?? null),
+                    'plateNumber' => $plate,
+                    'currentDeliveryId' => in_array(strtoupper($del['status'] ?? ''), ['ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED', 'UNLOADING']) ? ($del['id'] ?? null) : null,
+                    'location' => null,
+                ];
+            } else {
+                $byId[$id]['userId'] = $byId[$id]['userId'] ?? ($drv['userId'] ?? null);
+                $byId[$id]['phone'] = $byId[$id]['phone'] ?? ($drv['phone'] ?? null);
+                if (empty($byId[$id]['plateNumber']) && $plate) {
+                    $byId[$id]['plateNumber'] = $plate;
+                }
+            }
+        }
+
+        return array_values($byId);
+    }
+
+    /**
+     * Collect unique vehicles from backend deliveries and active fleet records.
+     */
+    public function collectVehicles(array $fleetDrivers, array $deliveries): array
+    {
+        $byId = [];
+
+        foreach ($deliveries as $del) {
+            $veh = $del['vehicle'] ?? null;
+            if (!is_array($veh) || empty($veh['id'])) {
+                continue;
+            }
+            $id = $veh['id'];
+            if (!isset($byId[$id])) {
+                $byId[$id] = [
+                    'id' => $id,
+                    'plateNumber' => $veh['plateNumber'] ?? '-',
+                    'vehicleType' => $veh['vehicleType'] ?? '-',
+                    'capacityWeightKg' => $veh['capacityWeightKg'] ?? null,
+                    'capacityVolumeM3' => $veh['capacityVolumeM3'] ?? null,
+                    'status' => strtoupper($veh['status'] ?? 'ACTIVE'),
+                    'assignedDriver' => $del['driver']['displayName'] ?? null,
+                    'notes' => $veh['notes'] ?? null,
+                ];
+            } elseif (empty($byId[$id]['assignedDriver']) && !empty($del['driver']['displayName'])) {
+                $byId[$id]['assignedDriver'] = $del['driver']['displayName'];
+            }
+        }
+
+        foreach ($fleetDrivers as $drv) {
+            $vId = $drv['activeVehicleId'] ?? null;
+            if (!$vId) {
+                continue;
+            }
+            if (!isset($byId[$vId])) {
+                $byId[$vId] = [
+                    'id' => $vId,
+                    'plateNumber' => $drv['plateNumber'] ?? '-',
+                    'vehicleType' => 'Armada Aktif',
+                    'capacityWeightKg' => null,
+                    'capacityVolumeM3' => null,
+                    'status' => 'ACTIVE',
+                    'assignedDriver' => $drv['driverName'] ?? null,
+                    'notes' => null,
+                ];
+            } elseif (!empty($drv['driverName'])) {
+                $byId[$vId]['assignedDriver'] = $drv['driverName'];
+            }
+        }
+
+        return array_values($byId);
     }
 
     /* -------------------------------------------------------------------------- */
@@ -207,6 +344,11 @@ class ArmadaApiClient
     /*                                 DELIVERIES                                 */
     /* -------------------------------------------------------------------------- */
 
+    public function getDeliveries(string $token, array $query = []): array
+    {
+        return $this->send('GET', 'deliveries', $query, $token);
+    }
+
     public function createDelivery(array $data, string $token): array
     {
         return $this->send('POST', 'deliveries', $data, $token);
@@ -228,6 +370,13 @@ class ArmadaApiClient
     public function completeDelivery(string $id, string $token): array
     {
         return $this->send('POST', "deliveries/{$id}/complete", [], $token);
+    }
+
+    public function failDelivery(string $id, ?string $reason, string $token): array
+    {
+        return $this->send('POST', "deliveries/{$id}/fail", [
+            'reason' => $reason,
+        ], $token);
     }
 
     public function cancelDelivery(string $id, ?string $reason, string $token): array

@@ -22,51 +22,36 @@ class DeliveryController extends Controller
     {
         $token = session('armada_access_token');
 
-        // Fetch drivers to know who is assigned
-        $fleetRes = $this->api->getFleetLocations($token);
-        $drivers = $fleetRes['data']['drivers'] ?? [];
+        $deliveriesRes = $this->api->getDeliveries($token);
+        $deliveries = $this->api->extractList($deliveriesRes, 'deliveries');
 
-        // Deliveries state machine: ASSIGNED, ACCEPTED, EN_ROUTE, ARRIVED, DELIVERED, COMPLETED, CANCELLED
-        $deliveries = session('armada_local_deliveries', [
-            [
-                'id' => 'del-001',
-                'orderNumber' => 'DO-2026-0901',
-                'clientName' => 'PT Mitra Sejahtera Logistik',
-                'origin' => 'Warehouse Cakung, Jakarta Timur',
-                'destination' => 'Retail Hub Sudirman, Jakarta Selatan',
-                'status' => 'DELIVERED',
-                'assignedDriver' => 'Driver Utama',
-                'driverId' => '5a3d5134-04dd-4551-a4c7-0907e36e4084',
-                'plateNumber' => 'B 9281 SXZ',
-                'totalItems' => 12,
-                'totalWeightKg' => 450,
-                'createdAt' => '2026-09-30 08:30:00',
-            ],
-            [
-                'id' => 'del-002',
-                'orderNumber' => 'DO-2026-0902',
-                'clientName' => 'Indo Perkasa Retail',
-                'origin' => 'DC Marunda, Jakarta Utara',
-                'destination' => 'Supermarket Puri, Jakarta Barat',
-                'status' => 'EN_ROUTE',
-                'assignedDriver' => 'Driver Smoke Test',
-                'driverId' => '74cd640e-536f-4ad5-9595-4eb9335ca31d',
-                'plateNumber' => 'B 1045 TYY',
-                'totalItems' => 8,
-                'totalWeightKg' => 280,
-                'createdAt' => '2026-09-30 11:15:00',
-            ],
-        ]);
+        if (!($deliveriesRes['success'] ?? false)) {
+            session()->now('error', 'Gagal memuat daftar pengiriman: ' . ($deliveriesRes['error']['message'] ?? 'Backend tidak dapat dihubungi.'));
+        }
 
-        $statusFilter = strtoupper($request->query('status', 'ALL'));
-        $search = strtolower($request->query('search', ''));
+        $statusFilter = strtoupper((string) $request->query('status', 'ALL'));
+        $search = strtolower(trim((string) $request->query('search', '')));
 
         $filtered = array_filter($deliveries, function ($d) use ($statusFilter, $search) {
-            $matchesStatus = ($statusFilter === 'ALL') || ($d['status'] === $statusFilter);
-            $matchesSearch = empty($search) ||
-                str_contains(strtolower($d['orderNumber']), $search) ||
-                str_contains(strtolower($d['clientName']), $search) ||
-                str_contains(strtolower($d['assignedDriver'] ?? ''), $search);
+            $status = strtoupper((string) ($d['status'] ?? ''));
+            $matchesStatus = ($statusFilter === 'ALL') || ($status === $statusFilter);
+
+            if (empty($search)) {
+                return $matchesStatus;
+            }
+
+            $code = strtolower((string) ($d['deliveryCode'] ?? ($d['orderNumber'] ?? '')));
+            $driverName = strtolower((string) ($d['driver']['displayName'] ?? ''));
+            $plate = strtolower((string) ($d['vehicle']['plateNumber'] ?? ''));
+            $stopsText = strtolower(implode(' ', array_map(
+                fn($s) => ($s['destinationName'] ?? '') . ' ' . ($s['address'] ?? ''),
+                is_array($d['stops'] ?? null) ? $d['stops'] : []
+            )));
+
+            $matchesSearch = str_contains($code, $search)
+                || str_contains($driverName, $search)
+                || str_contains($plate, $search)
+                || str_contains($stopsText, $search);
 
             return $matchesStatus && $matchesSearch;
         });
@@ -76,7 +61,6 @@ class DeliveryController extends Controller
             'statusFilter' => $statusFilter,
             'search' => $search,
             'totalCount' => count($deliveries),
-            'drivers' => $drivers,
         ]);
     }
 
@@ -87,10 +71,14 @@ class DeliveryController extends Controller
     {
         $token = session('armada_access_token');
         $fleetRes = $this->api->getFleetLocations($token);
-        $drivers = $fleetRes['data']['drivers'] ?? [];
+        $deliveriesRes = $this->api->getDeliveries($token);
+
+        $fleetDrivers = $this->api->extractList($fleetRes, 'drivers');
+        $deliveries = $this->api->extractList($deliveriesRes, 'deliveries');
 
         return view('admin.deliveries.create', [
-            'drivers' => $drivers,
+            'drivers' => $this->api->collectDrivers($fleetDrivers, $deliveries),
+            'vehicles' => $this->api->collectVehicles($fleetDrivers, $deliveries),
         ]);
     }
 
@@ -100,51 +88,61 @@ class DeliveryController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'orderNumber' => 'required|string',
-            'clientName' => 'required|string',
-            'origin' => 'required|string',
-            'destination' => 'required|string',
+            'deliveryCode' => 'required|string|max:60',
             'driverId' => 'nullable|string',
-            'totalItems' => 'required|integer|min:1',
-            'totalWeightKg' => 'required|numeric|min:1',
-            'notes' => 'nullable|string',
+            'vehicleId' => 'nullable|string',
+            'routeMode' => 'required|in:MANUAL,RECOMMENDED_2OPT,AUTOMATIC',
+            'itemCode' => 'required|string|max:40',
+            'itemName' => 'required|string|max:120',
+            'quantity' => 'required|integer|min:1',
+            'unit' => 'required|string|max:20',
+            'weightKg' => 'nullable|numeric|min:0',
+            'destinationName' => 'required|string|max:150',
+            'address' => 'required|string|max:255',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
         ]);
 
         $token = session('armada_access_token');
 
-        // Call backend create delivery API
         $payload = [
-            'code' => $validated['orderNumber'],
-            'recipientName' => $validated['clientName'],
-            'pickupAddress' => $validated['origin'],
-            'deliveryAddress' => $validated['destination'],
-            'weight' => (float) $validated['totalWeightKg'],
-            'itemsCount' => (int) $validated['totalItems'],
-            'notes' => $validated['notes'] ?? '',
+            'deliveryCode' => $validated['deliveryCode'],
+            'routeMode' => $validated['routeMode'],
+            'items' => [
+                [
+                    'itemCode' => $validated['itemCode'],
+                    'itemName' => $validated['itemName'],
+                    'quantity' => (int) $validated['quantity'],
+                    'unit' => strtoupper($validated['unit']),
+                    'weightKg' => isset($validated['weightKg']) ? (float) $validated['weightKg'] : null,
+                ],
+            ],
+            'stops' => [
+                [
+                    'sequence' => 1,
+                    'destinationName' => $validated['destinationName'],
+                    'address' => $validated['address'],
+                    'latitude' => (float) $validated['latitude'],
+                    'longitude' => (float) $validated['longitude'],
+                    'geofenceRadiusM' => 100,
+                ],
+            ],
         ];
+
+        if (!empty($validated['driverId'])) {
+            $payload['driverId'] = $validated['driverId'];
+        }
+        if (!empty($validated['vehicleId'])) {
+            $payload['vehicleId'] = $validated['vehicleId'];
+        }
 
         $res = $this->api->createDelivery($payload, $token);
 
-        // Store also in session store for instant admin portal browsing
-        $current = session('armada_local_deliveries', []);
-        $newDel = [
-            'id' => $res['data']['id'] ?? ('del-' . uniqid()),
-            'orderNumber' => $validated['orderNumber'],
-            'clientName' => $validated['clientName'],
-            'origin' => $validated['origin'],
-            'destination' => $validated['destination'],
-            'status' => !empty($validated['driverId']) ? 'ASSIGNED' : 'PENDING',
-            'assignedDriver' => 'Assigned',
-            'driverId' => $validated['driverId'] ?? null,
-            'plateNumber' => 'B ' . rand(1000, 9999) . ' XYZ',
-            'totalItems' => $validated['totalItems'],
-            'totalWeightKg' => $validated['totalWeightKg'],
-            'createdAt' => now()->format('Y-m-d H:i:s'),
-        ];
-        array_unshift($current, $newDel);
-        session(['armada_local_deliveries' => $current]);
+        if (!($res['success'] ?? false)) {
+            return back()->withInput()->with('error', 'Gagal membuat pengiriman: ' . ($res['error']['message'] ?? 'Ditolak backend.'));
+        }
 
-        return redirect()->route('admin.deliveries.index')->with('success', "Order Pengiriman {$validated['orderNumber']} berhasil dibuat!");
+        return redirect()->route('admin.deliveries.index')->with('success', "Order pengiriman {$validated['deliveryCode']} berhasil dibuat.");
     }
 
     /**
@@ -153,35 +151,19 @@ class DeliveryController extends Controller
     public function show(string $id)
     {
         $token = session('armada_access_token');
-        $deliveries = session('armada_local_deliveries', []);
+        $apiRes = $this->api->getDelivery($id, $token);
 
-        $delivery = null;
-        foreach ($deliveries as $d) {
-            if ($d['id'] === $id) {
-                $delivery = $d;
-                break;
-            }
+        if (!($apiRes['success'] ?? false) || empty($apiRes['data'])) {
+            return redirect()->route('admin.deliveries.index')->with('error', 'Detail pengiriman tidak ditemukan di backend.');
         }
 
-        if (!$delivery) {
-            $apiRes = $this->api->getDelivery($id, $token);
-            if ($apiRes['success']) {
-                $delivery = $apiRes['data'];
-            }
-        }
-
-        if (!$delivery) {
-            return redirect()->route('admin.deliveries.index')->with('error', 'Delivery tidak ditemukan.');
-        }
-
-        // Fetch POD & Route if available
         $podRes = $this->api->getDeliveryPod($id, $token);
         $routeRes = $this->api->getDeliveryRoute($id, $token);
 
         return view('admin.deliveries.show', [
-            'delivery' => $delivery,
-            'pod' => $podRes['data'] ?? null,
-            'route' => $routeRes['data'] ?? null,
+            'delivery' => $apiRes['data'],
+            'pod' => ($podRes['success'] ?? false) ? ($podRes['data'] ?? null) : null,
+            'route' => ($routeRes['success'] ?? false) ? ($routeRes['data'] ?? null) : null,
         ]);
     }
 
@@ -191,18 +173,13 @@ class DeliveryController extends Controller
     public function complete(string $id)
     {
         $token = session('armada_access_token');
-        $this->api->completeDelivery($id, $token);
+        $res = $this->api->completeDelivery($id, $token);
 
-        // Update local session
-        $deliveries = session('armada_local_deliveries', []);
-        foreach ($deliveries as &$d) {
-            if ($d['id'] === $id) {
-                $d['status'] = 'COMPLETED';
-            }
+        if (!($res['success'] ?? false)) {
+            return back()->with('error', 'Gagal menyelesaikan pengiriman: ' . ($res['error']['message'] ?? 'Operasi ditolak backend.'));
         }
-        session(['armada_local_deliveries' => $deliveries]);
 
-        return back()->with('success', 'Status pengiriman berhasil diselesaikan (COMPLETED).');
+        return back()->with('success', 'Pengiriman berhasil diselesaikan (COMPLETED).');
     }
 
     /**
@@ -211,17 +188,13 @@ class DeliveryController extends Controller
     public function cancel(string $id, Request $request)
     {
         $token = session('armada_access_token');
-        $reason = $request->input('reason', 'Dibatalkan oleh Administrator');
-        $this->api->cancelDelivery($id, $reason, $token);
+        $reason = (string) $request->input('reason', 'Dibatalkan oleh Administrator');
+        $res = $this->api->cancelDelivery($id, $reason, $token);
 
-        $deliveries = session('armada_local_deliveries', []);
-        foreach ($deliveries as &$d) {
-            if ($d['id'] === $id) {
-                $d['status'] = 'CANCELLED';
-            }
+        if (!($res['success'] ?? false)) {
+            return back()->with('error', 'Gagal membatalkan pengiriman: ' . ($res['error']['message'] ?? 'Operasi ditolak backend.'));
         }
-        session(['armada_local_deliveries' => $deliveries]);
 
-        return back()->with('success', 'Pengiriman telah dibatalkan.');
+        return back()->with('success', 'Pengiriman berhasil dibatalkan.');
     }
 }

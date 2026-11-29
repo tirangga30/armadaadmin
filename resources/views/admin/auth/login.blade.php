@@ -1,19 +1,26 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login Administrator - Armada Distribution System</title>
+    <title>Login Admin - Puri Abadi Distribution</title>
 
-    <!-- Google Fonts Inter -->
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('armada_theme');
+                var theme = (saved === 'dark' || saved === 'light') ? saved : 'light';
+                document.documentElement.setAttribute('data-theme', theme);
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+        })();
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-
-    <!-- Armada Enterprise Admin CSS -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ asset('css/armada-admin.css') }}">
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
 
     <style>
         body {
@@ -21,96 +28,44 @@
             align-items: center;
             justify-content: center;
             min-height: 100vh;
-            background: radial-gradient(circle at 50% 20%, #1e293b 0%, #0b0f19 80%);
+            background-color: var(--bg-main);
             padding: 20px;
         }
 
         .login-card {
-            background: rgba(17, 24, 39, 0.95);
-            border: 1px solid var(--border-prominent);
-            border-radius: 14px;
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
             width: 100%;
-            max-width: 440px;
-            box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.7);
-            padding: 36px 32px;
-            position: relative;
-            overflow: hidden;
+            max-width: 400px;
+            box-shadow: var(--shadow-md);
+            padding: 28px;
         }
 
-        .login-card::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 4px;
-            background: linear-gradient(90deg, #3b82f6, #6366f1, #10b981);
-        }
-
-        .login-brand-header {
-            text-align: center;
-            margin-bottom: 28px;
-        }
-
-        .login-logo {
-            width: 48px;
-            height: 48px;
-            background: linear-gradient(135deg, #3b82f6, #6366f1);
-            border-radius: 12px;
-            display: inline-flex;
+        .login-top-bar {
+            display: flex;
             align-items: center;
-            justify-content: center;
-            color: white;
-            font-size: 24px;
-            font-weight: 800;
-            box-shadow: 0 0 20px var(--brand-glow);
-            margin-bottom: 14px;
+            justify-content: space-between;
+            margin-bottom: 22px;
+        }
+
+        .login-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
         }
 
         .login-title {
-            font-size: 20px;
-            font-weight: 800;
+            font-size: 18px;
+            font-weight: 700;
             color: var(--text-primary);
-            letter-spacing: -0.5px;
+            margin-bottom: 4px;
         }
 
         .login-subtitle {
             font-size: 13px;
             color: var(--text-muted);
-            margin-top: 4px;
-        }
-
-        .quick-fill-box {
-            background-color: rgba(59, 130, 246, 0.08);
-            border: 1px dashed rgba(59, 130, 246, 0.3);
-            border-radius: 8px;
-            padding: 12px;
-            margin-bottom: 24px;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-
-        .quick-fill-box:hover {
-            background-color: rgba(59, 130, 246, 0.15);
-            border-color: var(--brand-primary);
-        }
-
-        .quick-fill-label {
-            font-size: 11px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            color: #60a5fa;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .quick-fill-meta {
-            font-family: var(--font-mono);
-            font-size: 11px;
-            color: var(--text-secondary);
-            margin-top: 4px;
+            margin-bottom: 20px;
         }
 
         .password-toggle-wrap {
@@ -119,114 +74,137 @@
 
         .password-toggle-btn {
             position: absolute;
-            right: 12px;
+            right: 10px;
             top: 50%;
             transform: translateY(-50%);
             background: none;
             border: none;
             color: var(--text-muted);
+            font-size: 11px;
+            font-weight: 600;
             cursor: pointer;
+            font-family: inherit;
+        }
+
+        .login-footer {
+            margin-top: 20px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border-subtle);
+            font-size: 11px;
+            color: var(--text-muted);
             display: flex;
+            justify-content: space-between;
             align-items: center;
+            gap: 8px;
         }
     </style>
 </head>
 <body>
     <div class="login-card">
-        <div class="login-brand-header">
-            <div class="login-logo">A</div>
-            <h1 class="login-title">ARMADA DISTRIBUTION</h1>
-            <p class="login-subtitle">Command Center & Fleet Administration Portal</p>
+        <div class="login-top-bar">
+            <div class="login-brand">
+                <div class="brand-logo-mark">PA</div>
+                <span style="font-size: 13px; font-weight: 700; color: var(--text-primary);">ARMADA DISTRIBUTION</span>
+            </div>
+            <button type="button" id="login-theme-btn" class="theme-toggle-btn" onclick="toggleLoginTheme()">
+                Mode Gelap
+            </button>
         </div>
+
+        <h1 class="login-title">Masuk Panel Admin</h1>
+        <p class="login-subtitle">Puri Abadi — Sistem Manajemen Distribusi Barang</p>
 
         @if(session('error'))
             <div class="alert alert-danger">
-                <i data-lucide="alert-triangle" style="width: 18px; height: 18px; flex-shrink: 0;"></i>
                 <span>{{ session('error') }}</span>
             </div>
         @endif
 
         @if(session('info'))
             <div class="alert alert-info">
-                <i data-lucide="info" style="width: 18px; height: 18px; flex-shrink: 0;"></i>
                 <span>{{ session('info') }}</span>
             </div>
         @endif
-
-        <!-- Quick Test Autofill Pill -->
-        <div class="quick-fill-box" onclick="fillTestCredentials()" title="Klik untuk mengisi akun administrator pengujian resmi">
-            <div class="quick-fill-label">
-                <i data-lucide="zap" style="width: 14px; height: 14px;"></i>
-                <span>Gunakan Akun Test Admin Resmi</span>
-            </div>
-            <div class="quick-fill-meta">
-                User: <strong>{{ $defaultUsername }}</strong> | Sandi: <strong>••••••••••••</strong>
-            </div>
-        </div>
 
         <form action="{{ route('admin.login.submit') }}" method="POST">
             @csrf
 
             <div class="form-group">
-                <label for="username" class="form-label">Username Administrator</label>
-                <input type="text" 
-                       id="username" 
-                       name="username" 
-                       class="form-control" 
-                       placeholder="Masukkan username" 
-                       value="{{ old('username', $defaultUsername) }}" 
-                       required 
+                <label for="username" class="form-label">Username</label>
+                <input type="text"
+                       id="username"
+                       name="username"
+                       class="form-control"
+                       placeholder="Masukkan username admin"
+                       value="{{ old('username', $defaultUsername) }}"
+                       required
                        autofocus>
             </div>
 
             <div class="form-group">
                 <label for="password" class="form-label">Kata Sandi</label>
                 <div class="password-toggle-wrap">
-                    <input type="password" 
-                           id="password" 
-                           name="password" 
-                           class="form-control" 
-                           placeholder="Masukkan kata sandi" 
-                           value="{{ $defaultPassword }}" 
+                    <input type="password"
+                           id="password"
+                           name="password"
+                           class="form-control"
+                           style="padding-right: 72px;"
+                           placeholder="Masukkan kata sandi"
+                           value="{{ $defaultPassword }}"
                            required>
-                    <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility()">
-                        <i data-lucide="eye" id="eye-icon" style="width: 16px; height: 16px;"></i>
+                    <button type="button" id="toggle-pass-btn" class="password-toggle-btn" onclick="togglePasswordVisibility()">
+                        Tampilkan
                     </button>
                 </div>
             </div>
 
-            <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 10px; padding: 11px;">
-                <i data-lucide="shield-check" style="width: 16px; height: 16px;"></i>
-                <span>Masuk ke Admin Portal</span>
+            <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 6px; padding: 10px;">
+                Masuk
             </button>
         </form>
 
-        <div style="margin-top: 24px; text-align: center; font-size: 11px; color: var(--text-muted);">
-            Sistem Terhubung Langsung ke Backend NestJS API & PostGIS<br>
-            Base URL: <code>{{ config('armada.api_base_url') }}</code>
+        <div class="login-footer">
+            <span>API: <code>{{ config('armada.api_base_url') }}</code></span>
+            @if(!empty($defaultUsername))
+                <button type="button" onclick="fillTestCredentials()" style="background: none; border: none; color: var(--text-link); font-size: 11px; font-weight: 600; cursor: pointer;">
+                    Isi Akun Demo
+                </button>
+            @endif
         </div>
     </div>
 
     <script>
-        lucide.createIcons();
+        function syncLoginThemeBtn() {
+            var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            var btn = document.getElementById('login-theme-btn');
+            if (btn) btn.textContent = isDark ? 'Mode Cerah' : 'Mode Gelap';
+        }
+
+        function toggleLoginTheme() {
+            var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            try { localStorage.setItem('armada_theme', next); } catch (e) {}
+            syncLoginThemeBtn();
+        }
 
         function fillTestCredentials() {
-            document.getElementById('username').value = "{{ $defaultUsername }}";
-            document.getElementById('password').value = "{{ $defaultPassword }}";
+            document.getElementById('username').value = @json($defaultUsername);
+            document.getElementById('password').value = @json($defaultPassword);
         }
 
         function togglePasswordVisibility() {
-            const passInput = document.getElementById('password');
-            const eyeIcon = document.getElementById('eye-icon');
+            var passInput = document.getElementById('password');
+            var btn = document.getElementById('toggle-pass-btn');
             if (passInput.type === 'password') {
                 passInput.type = 'text';
-                eyeIcon.setAttribute('data-lucide', 'eye-off');
+                btn.textContent = 'Sembunyikan';
             } else {
                 passInput.type = 'password';
-                eyeIcon.setAttribute('data-lucide', 'eye');
+                btn.textContent = 'Tampilkan';
             }
-            lucide.createIcons();
         }
+
+        syncLoginThemeBtn();
     </script>
 </body>
 </html>

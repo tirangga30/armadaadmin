@@ -1,84 +1,124 @@
 @extends('layouts.admin')
 
-@section('title', 'Buat Surat Jalan Pengiriman Baru')
-@section('page_title', 'Dispatch & Buat Order Pengiriman Baru')
+@section('title', 'Buat Order Pengiriman Baru')
+@section('page_title', 'Buat Order Pengiriman Baru')
 
 @section('content')
-<div style="margin-bottom: 20px;">
-    <a href="{{ route('admin.deliveries.index') }}" class="btn btn-secondary btn-sm">
-        <i data-lucide="arrow-left" style="width: 14px; height: 14px;"></i>
-        <span>Kembali ke Daftar Pengiriman</span>
-    </a>
+<div class="toolbar-row">
+    <a href="{{ route('admin.deliveries.index') }}" class="btn btn-secondary btn-sm">Kembali ke Daftar</a>
 </div>
 
-<div class="data-card" style="max-width: 800px;">
+<div class="data-card" style="max-width: 820px;">
     <div class="card-header-bar">
-        <div style="display: flex; align-items: center; gap: 10px;">
-            <i data-lucide="file-plus" style="width: 18px; height: 18px; color: var(--brand-primary);"></i>
-            <h3 class="card-title">Formulir Dispatch Pengiriman Barang</h3>
-        </div>
+        <h3 class="card-title">Formulir Pengiriman Barang</h3>
+        <span class="card-subtitle">Dikirim langsung ke Backend API</span>
     </div>
 
-    <form method="POST" action="{{ route('admin.deliveries.store') }}" style="padding: 24px;">
+    <form method="POST" action="{{ route('admin.deliveries.store') }}" style="padding: 20px;">
         @csrf
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+        <div class="split-2">
             <div class="form-group">
-                <label class="form-label">Nomor Delivery Order (DO)</label>
-                <input type="text" name="orderNumber" class="form-control" value="DO-{{ date('Ymd') }}-{{ rand(100, 999) }}" required>
+                <label class="form-label">Kode Delivery (DO)</label>
+                <input type="text" name="deliveryCode" class="form-control" value="{{ old('deliveryCode', 'DO-' . date('Ymd') . '-' . rand(100, 999)) }}" required>
             </div>
 
             <div class="form-group">
-                <label class="form-label">Nama Klien / Perusahaan Penerima</label>
-                <input type="text" name="clientName" class="form-control" placeholder="Contoh: PT Sumber Rezeki Sentosa" required>
+                <label class="form-label">Mode Rute</label>
+                <select name="routeMode" class="form-control" required>
+                    <option value="MANUAL" {{ old('routeMode') === 'MANUAL' ? 'selected' : '' }}>MANUAL</option>
+                    <option value="RECOMMENDED_2OPT" {{ old('routeMode', 'RECOMMENDED_2OPT') === 'RECOMMENDED_2OPT' ? 'selected' : '' }}>RECOMMENDED_2OPT</option>
+                    <option value="AUTOMATIC" {{ old('routeMode') === 'AUTOMATIC' ? 'selected' : '' }}>AUTOMATIC</option>
+                </select>
             </div>
         </div>
 
-        <div class="form-group">
-            <label class="form-label">Lokasi Penjemputan (Origin / Warehouse)</label>
-            <input type="text" name="origin" class="form-control" placeholder="Contoh: Warehouse Distribusi Marunda, Jakarta Utara" required>
-        </div>
-
-        <div class="form-group">
-            <label class="form-label">Lokasi Pengantaran (Destination / Client Hub)</label>
-            <input type="text" name="destination" class="form-control" placeholder="Contoh: Toko Cabang Sudirman Central, Jakarta Selatan" required>
-        </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px;">
+        <div class="split-2">
             <div class="form-group">
-                <label class="form-label">Tugaskan Driver (Opsional)</label>
+                <label class="form-label">Driver (Opsional)</label>
                 <select name="driverId" class="form-control">
-                    <option value="">-- Pilih Driver Tersedia --</option>
+                    <option value="">-- Belum ditugaskan --</option>
                     @foreach($drivers as $drv)
-                        <option value="{{ $drv['driverId'] }}">
-                            {{ $drv['driverName'] }} ({{ $drv['operationalStatus'] ?? 'AVAILABLE' }})
+                        <option value="{{ $drv['driverId'] }}" {{ old('driverId') === $drv['driverId'] ? 'selected' : '' }}>
+                            {{ $drv['driverName'] }} ({{ $drv['operationalStatus'] ?? '-' }})
                         </option>
                     @endforeach
                 </select>
             </div>
 
             <div class="form-group">
-                <label class="form-label">Jumlah Barang (Koli)</label>
-                <input type="number" name="totalItems" class="form-control" value="1" min="1" required>
+                <label class="form-label">Kendaraan (Opsional)</label>
+                <select name="vehicleId" class="form-control">
+                    <option value="">-- Pilih kendaraan --</option>
+                    @foreach($vehicles as $veh)
+                        <option value="{{ $veh['id'] }}" {{ old('vehicleId') === $veh['id'] ? 'selected' : '' }}>
+                            {{ $veh['plateNumber'] }} ({{ $veh['vehicleType'] ?? '-' }})
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+        </div>
+
+        <hr style="border: none; border-top: 1px solid var(--border-subtle); margin: 14px 0;">
+
+        <div class="split-2">
+            <div class="form-group">
+                <label class="form-label">Nama Tujuan / Toko Penerima</label>
+                <input type="text" name="destinationName" class="form-control" placeholder="Contoh: Toko Maju Jaya" value="{{ old('destinationName') }}" required>
             </div>
 
             <div class="form-group">
-                <label class="form-label">Total Berat (Kg)</label>
-                <input type="number" step="0.1" name="totalWeightKg" class="form-control" value="10.0" min="0.1" required>
+                <label class="form-label">Alamat Tujuan</label>
+                <input type="text" name="address" class="form-control" placeholder="Contoh: Jl. Sudirman No. 12" value="{{ old('address') }}" required>
             </div>
         </div>
 
-        <div class="form-group">
-            <label class="form-label">Catatan Tambahan untuk Driver / Dispatch</label>
-            <textarea name="notes" class="form-control" rows="3" placeholder="Instruksi bongkar muat khusus, kontak penanggung jawab penerima, dll."></textarea>
+        <div class="split-2">
+            <div class="form-group">
+                <label class="form-label">Latitude Tujuan</label>
+                <input type="number" step="any" name="latitude" class="form-control" value="{{ old('latitude', '-7.3274') }}" required>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Longitude Tujuan</label>
+                <input type="number" step="any" name="longitude" class="form-control" value="{{ old('longitude', '108.2207') }}" required>
+            </div>
         </div>
 
-        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+        <hr style="border: none; border-top: 1px solid var(--border-subtle); margin: 14px 0;">
+
+        <div class="split-2">
+            <div class="form-group">
+                <label class="form-label">Kode Barang</label>
+                <input type="text" name="itemCode" class="form-control" value="{{ old('itemCode', 'BRG-01') }}" required>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Nama Barang</label>
+                <input type="text" name="itemName" class="form-control" placeholder="Contoh: Paket Sembako" value="{{ old('itemName') }}" required>
+            </div>
+        </div>
+
+        <div class="split-3">
+            <div class="form-group">
+                <label class="form-label">Jumlah</label>
+                <input type="number" name="quantity" class="form-control" value="{{ old('quantity', 1) }}" min="1" required>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Satuan</label>
+                <input type="text" name="unit" class="form-control" value="{{ old('unit', 'BOX') }}" required>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Berat Total (Kg)</label>
+                <input type="number" step="0.1" name="weightKg" class="form-control" value="{{ old('weightKg', '10') }}" min="0">
+            </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;">
             <a href="{{ route('admin.deliveries.index') }}" class="btn btn-secondary">Batal</a>
-            <button type="submit" class="btn btn-primary">
-                <i data-lucide="check" style="width: 15px; height: 15px;"></i>
-                <span>Terbitkan & Buat Order</span>
-            </button>
+            <button type="submit" class="btn btn-primary">Simpan Order</button>
         </div>
     </form>
 </div>

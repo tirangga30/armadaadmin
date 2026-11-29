@@ -16,37 +16,44 @@ class CommunicationController extends Controller
     }
 
     /**
-     * Dispatch Communications & Chat
+     * Dispatch Communications & Notifications
      */
     public function index(Request $request)
     {
         $token = session('armada_access_token');
         $res = $this->api->getConversations($token);
-        $conversations = $res['data'] ?? [];
+        $conversations = $this->api->extractList($res, 'conversations');
 
-        if (!is_array($conversations)) {
-            $conversations = [];
-        }
+        $notifRes = $this->api->getNotifications($token);
+        $notifications = $this->api->extractList($notifRes, 'notifications');
 
         $activeConvId = $request->query('conversation_id');
+        $activeConversation = null;
         $messages = [];
 
         if ($activeConvId) {
-            $msgRes = $this->api->getConversationMessages($activeConvId, $token);
-            $messages = $msgRes['data']['messages'] ?? [];
-        } elseif (!empty($conversations)) {
-            $first = $conversations[0];
-            $activeConvId = $first['id'] ?? null;
-            if ($activeConvId) {
-                $msgRes = $this->api->getConversationMessages($activeConvId, $token);
-                $messages = $msgRes['data']['messages'] ?? [];
+            foreach ($conversations as $conv) {
+                if (($conv['id'] ?? null) === $activeConvId) {
+                    $activeConversation = $conv;
+                    break;
+                }
             }
+        } elseif (!empty($conversations)) {
+            $activeConversation = $conversations[0];
+            $activeConvId = $activeConversation['id'] ?? null;
+        }
+
+        if ($activeConvId) {
+            $msgRes = $this->api->getConversationMessages($activeConvId, $token);
+            $messages = $this->api->extractList($msgRes, 'messages');
         }
 
         return view('admin.communication.index', [
             'conversations' => $conversations,
             'activeConvId' => $activeConvId,
+            'activeConversation' => $activeConversation,
             'messages' => $messages,
+            'notifications' => $notifications,
         ]);
     }
 
@@ -62,10 +69,10 @@ class CommunicationController extends Controller
         $token = session('armada_access_token');
         $res = $this->api->sendConversationMessage($id, $validated['content'], $token);
 
-        if (!$res['success']) {
+        if (!($res['success'] ?? false)) {
             return back()->with('error', 'Gagal mengirim pesan: ' . ($res['error']['message'] ?? 'Error'));
         }
 
-        return back()->with('success', 'Pesan berhasil terkirim ke kanal pengemudi.');
+        return back()->with('success', 'Pesan berhasil terkirim.');
     }
 }

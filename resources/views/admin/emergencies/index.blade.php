@@ -4,34 +4,27 @@
 @section('page_title', 'Pusat Manajemen Insiden Darurat (SOS Center)')
 
 @section('content')
-<!-- Header Stats & Filter Controls -->
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-    <div style="display: flex; gap: 10px;">
-        <a href="{{ route('admin.emergencies.index', ['status' => 'all']) }}" 
-           class="btn {{ $filter === 'all' ? 'btn-primary' : 'btn-secondary' }}">
-            <span>Semua Insiden ({{ $totalCount }})</span>
+<div class="toolbar-row">
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <a href="{{ route('admin.emergencies.index', ['status' => 'all']) }}"
+           class="btn {{ $filter === 'all' ? 'btn-primary' : 'btn-secondary' }} btn-sm">
+            Semua Insiden ({{ $totalCount }})
         </a>
-        <a href="{{ route('admin.emergencies.index', ['status' => 'active']) }}" 
-           class="btn {{ $filter === 'active' ? 'btn-danger' : 'btn-secondary' }}">
-            <i data-lucide="alert-octagon" style="width: 14px; height: 14px;"></i>
-            <span>Darurat Aktif / SOS ({{ $activeCount }})</span>
+        <a href="{{ route('admin.emergencies.index', ['status' => 'active']) }}"
+           class="btn {{ $filter === 'active' ? 'btn-danger' : 'btn-secondary' }} btn-sm">
+            Darurat Aktif ({{ $activeCount }})
         </a>
-        <a href="{{ route('admin.emergencies.index', ['status' => 'resolved']) }}" 
-           class="btn {{ $filter === 'resolved' ? 'btn-primary' : 'btn-secondary' }}">
-            <span>Selesai / Resolved ({{ $resolvedCount }})</span>
+        <a href="{{ route('admin.emergencies.index', ['status' => 'resolved']) }}"
+           class="btn {{ $filter === 'resolved' ? 'btn-primary' : 'btn-secondary' }} btn-sm">
+            Selesai ({{ $resolvedCount }})
         </a>
     </div>
 </div>
 
 <div class="data-card">
     <div class="card-header-bar">
-        <div style="display: flex; align-items: center; gap: 10px;">
-            <i data-lucide="shield-alert" style="width: 18px; height: 18px; color: #f87171;"></i>
-            <h3 class="card-title">Log Insiden SOS Driver</h3>
-        </div>
-        <span style="font-size: 12px; color: var(--text-muted);">
-            Menampilkan {{ count($emergencies) }} rekaman darurat
-        </span>
+        <h3 class="card-title">Log Insiden SOS Driver</h3>
+        <span class="card-subtitle">Menampilkan {{ count($emergencies) }} rekaman</span>
     </div>
 
     <div class="table-responsive">
@@ -39,80 +32,78 @@
             <thead>
                 <tr>
                     <th>Waktu Pemicu</th>
-                    <th>Driver Pelapor</th>
-                    <th>Kontak / Karyawan</th>
-                    <th>Jenis Insiden</th>
-                    <th>Kordinat Geospasial</th>
-                    <th>Catatan Lapangan</th>
+                    <th>Driver</th>
+                    <th>Kontak / Kode</th>
+                    <th>Jenis</th>
+                    <th>Koordinat</th>
+                    <th>Catatan</th>
                     <th>Status</th>
-                    <th>Aksi Tanggap</th>
+                    <th>Aksi</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($emergencies as $e)
                 @php
                     $isTriggered = (strtoupper($e['status'] ?? '') === 'TRIGGERED');
+                    $driverName = $e['driver']['displayName'] ?? 'Driver';
                 @endphp
-                <tr style="{{ $isTriggered ? 'background-color: rgba(239, 68, 68, 0.05);' : '' }}">
-                    <td style="font-family: var(--font-mono); font-size: 12px;">
-                        {{ \Carbon\Carbon::parse($e['triggeredAt'])->setTimezone('Asia/Jakarta')->format('d M Y H:i:s') }}
+                <tr>
+                    <td class="mono-muted" style="font-size: 12px;">
+                        {{ !empty($e['triggeredAt']) ? \Carbon\Carbon::parse($e['triggeredAt'])->setTimezone('Asia/Jakarta')->format('d M Y H:i:s') : '-' }}
                     </td>
                     <td style="font-weight: 600; color: var(--text-primary);">
-                        {{ $e['driver']['displayName'] ?? 'Driver' }}
+                        {{ $driverName }}
                     </td>
                     <td>
-                        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">
-                            {{ $e['driver']['employeeCode'] ?? '-' }}
-                        </div>
-                        <div style="font-size: 12px; color: #38bdf8; font-weight: 500;">
-                            {{ $e['driver']['phone'] ?? '-' }}
-                        </div>
+                        <div class="mono-muted" style="font-size: 11px;">{{ $e['driver']['employeeCode'] ?? '-' }}</div>
+                        <div class="mono-accent" style="font-size: 12px;">{{ $e['driver']['phone'] ?? '-' }}</div>
                     </td>
                     <td>
                         <span class="badge {{ $isTriggered ? 'badge-danger' : 'badge-neutral' }}">
-                            {{ $e['emergencyType'] ?? 'ACCIDENT' }}
+                            {{ $e['emergencyType'] ?? 'INCIDENT' }}
                         </span>
                     </td>
-                    <td style="font-family: var(--font-mono); font-size: 11px;">
-                        <a href="https://maps.google.com/?q={{ $e['latitude'] }},{{ $e['longitude'] }}" target="_blank" style="color: #60a5fa; display: inline-flex; align-items: center; gap: 4px;">
-                            <span>{{ $e['latitude'] }}, {{ $e['longitude'] }}</span>
-                            <i data-lucide="external-link" style="width: 11px; height: 11px;"></i>
-                        </a>
+                    <td class="mono-muted" style="font-size: 11px;">
+                        @if(isset($e['latitude'], $e['longitude']))
+                            <a href="https://maps.google.com/?q={{ $e['latitude'] }},{{ $e['longitude'] }}" target="_blank" rel="noopener">
+                                {{ $e['latitude'] }}, {{ $e['longitude'] }}
+                            </a>
+                        @else
+                            -
+                        @endif
                     </td>
-                    <td style="font-size: 12px; max-width: 200px;">
+                    <td style="font-size: 12px; max-width: 220px;">
                         {{ $e['note'] ?? '-' }}
                         @if(!empty($e['resolvedAt']))
-                            <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">
-                                Selesai pada: {{ \Carbon\Carbon::parse($e['resolvedAt'])->setTimezone('Asia/Jakarta')->format('d M H:i') }}
+                            <div class="card-subtitle" style="font-size: 11px; margin-top: 3px;">
+                                Selesai: {{ \Carbon\Carbon::parse($e['resolvedAt'])->setTimezone('Asia/Jakarta')->format('d M H:i') }}
                             </div>
                         @endif
                     </td>
                     <td>
                         @if($isTriggered)
-                            <span class="badge badge-danger">
-                                <span class="status-dot danger" style="width: 6px; height: 6px;"></span>
-                                <span>TRIGGERED</span>
-                            </span>
+                            <span class="badge badge-danger">TRIGGERED</span>
                         @else
                             <span class="badge badge-success">RESOLVED</span>
                         @endif
                     </td>
                     <td>
-                        @if($isTriggered)
-                            <button type="button" class="btn btn-sm btn-danger" onclick="openResolveModal('{{ $e['id'] }}', '{{ $e['driver']['displayName'] ?? 'Driver' }}')">
-                                <i data-lucide="check-circle-2" style="width: 12px; height: 12px;"></i>
-                                <span>Tandai Selesai</span>
+                        @if($isTriggered && !empty($e['id']))
+                            <button type="button"
+                                    class="btn btn-sm btn-danger"
+                                    data-emergency-id="{{ $e['id'] }}"
+                                    data-driver-name="{{ $driverName }}"
+                                    onclick="openResolveModal(this.dataset.emergencyId, this.dataset.driverName)">
+                                Tandai Selesai
                             </button>
                         @else
-                            <span style="font-size: 11px; color: var(--text-muted);">Terverifikasi Selesai</span>
+                            <span class="card-subtitle">Selesai</span>
                         @endif
                     </td>
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="8" style="text-align: center; padding: 40px; color: var(--text-muted);">
-                        Tidak ada insiden darurat yang sesuai dengan filter.
-                    </td>
+                    <td colspan="8" class="empty-cell">Tidak ada insiden darurat yang sesuai dengan filter.</td>
                 </tr>
                 @endforelse
             </tbody>
@@ -120,7 +111,6 @@
     </div>
 </div>
 
-<!-- Modal Resolve Emergency -->
 <div id="resolve-modal" class="modal-overlay">
     <div class="modal-container">
         <form id="resolve-form" method="POST" action="">
@@ -128,21 +118,18 @@
             <input type="hidden" name="status" value="RESOLVED">
 
             <div class="modal-header">
-                <h3 style="font-size: 15px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-                    <i data-lucide="check-circle" style="width: 16px; height: 16px; color: #10b981;"></i>
-                    <span>Penyelesaian Insiden Darurat</span>
-                </h3>
-                <button type="button" onclick="closeResolveModal()" style="background: none; border: none; color: var(--text-muted); cursor: pointer;">&times;</button>
+                <h3>Penyelesaian Insiden Darurat</h3>
+                <button type="button" class="modal-close-btn" onclick="closeResolveModal()">&times;</button>
             </div>
 
             <div class="modal-body">
                 <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
-                    Anda akan menandai insiden darurat untuk pengemudi <strong id="modal-driver-name" style="color: var(--text-primary);"></strong> sebagai selesai (RESOLVED).
+                    Tandai insiden darurat pengemudi <strong id="modal-driver-name" style="color: var(--text-primary);"></strong> sebagai selesai (RESOLVED).
                 </p>
 
                 <div class="form-group">
-                    <label class="form-label">Catatan Tindakan / Laporan Penyelesaian</label>
-                    <textarea name="note" class="form-control" rows="3" placeholder="Contoh: Bantuan mekanik telah tiba di lokasi dan armada melanjutkan rute."></textarea>
+                    <label class="form-label">Catatan Tindakan</label>
+                    <textarea name="note" class="form-control" rows="3" placeholder="Contoh: Bantuan telah tiba di lokasi."></textarea>
                 </div>
             </div>
 
@@ -158,9 +145,9 @@
 @push('scripts')
 <script>
     function openResolveModal(emergencyId, driverName) {
-        const form = document.getElementById('resolve-form');
-        form.action = `/admin/emergencies/${emergencyId}/status`;
-        document.getElementById('modal-driver-name').textContent = driverName;
+        if (!emergencyId) return;
+        document.getElementById('resolve-form').action = '/admin/emergencies/' + encodeURIComponent(emergencyId) + '/status';
+        document.getElementById('modal-driver-name').textContent = driverName || 'Driver';
         document.getElementById('resolve-modal').classList.add('active');
     }
 

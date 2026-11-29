@@ -22,9 +22,13 @@ class EmergencyController extends Controller
     {
         $token = session('armada_access_token');
         $res = $this->api->getEmergencies($token);
-        $all = $res['data']['emergencies'] ?? [];
+        $all = $this->api->extractList($res, 'emergencies');
 
-        $filter = $request->query('status', 'all');
+        if (!($res['success'] ?? false)) {
+            session()->now('error', 'Gagal memuat daftar insiden darurat: ' . ($res['error']['message'] ?? 'Backend tidak dapat dihubungi.'));
+        }
+
+        $filter = (string) $request->query('status', 'all');
 
         if ($filter === 'active') {
             $emergencies = array_filter($all, fn($e) => strtoupper($e['status'] ?? '') === 'TRIGGERED');
@@ -47,23 +51,6 @@ class EmergencyController extends Controller
     }
 
     /**
-     * Show detailed emergency modal/card
-     */
-    public function show(string $id)
-    {
-        $token = session('armada_access_token');
-        $res = $this->api->getEmergency($id, $token);
-
-        if (!$res['success']) {
-            return back()->with('error', 'Gagal memuat detail insiden darurat: ' . ($res['error']['message'] ?? 'Not found'));
-        }
-
-        return view('admin.emergencies.show', [
-            'emergency' => $res['data'] ?? [],
-        ]);
-    }
-
-    /**
      * Resolve Emergency Action
      */
     public function updateStatus(string $id, Request $request)
@@ -77,7 +64,7 @@ class EmergencyController extends Controller
         $res = $this->api->updateEmergencyStatus(
             $id,
             $validated['status'],
-            $validated['note'] ?? 'Resolved by Administrator via Armada Web Portal',
+            $validated['note'] ?? 'Diselesaikan oleh Administrator via Portal Admin',
             $token
         );
 

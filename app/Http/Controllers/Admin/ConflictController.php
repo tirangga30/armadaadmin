@@ -22,10 +22,10 @@ class ConflictController extends Controller
     {
         $token = session('armada_access_token');
         $res = $this->api->getConflicts($token);
-        $conflicts = $res['data'] ?? [];
+        $conflicts = $this->api->extractList($res, 'conflicts');
 
-        if (!is_array($conflicts)) {
-            $conflicts = [];
+        if (!($res['success'] ?? false)) {
+            session()->now('error', 'Gagal memuat daftar konflik sinkronisasi: ' . ($res['error']['message'] ?? 'Backend tidak dapat dihubungi.'));
         }
 
         return view('admin.conflicts.index', [

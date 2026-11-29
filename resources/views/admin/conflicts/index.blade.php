@@ -6,13 +6,8 @@
 @section('content')
 <div class="data-card">
     <div class="card-header-bar">
-        <div style="display: flex; align-items: center; gap: 10px;">
-            <i data-lucide="git-merge" style="width: 18px; height: 18px; color: #fbbf24;"></i>
-            <h3 class="card-title">Daftar Konflik Sinkronisasi Outbox & Status ({{ count($conflicts) }})</h3>
-        </div>
-        <span style="font-size: 12px; color: var(--text-muted);">
-            Resolusi Kebijakan: Server Authority / Client Override
-        </span>
+        <h3 class="card-title">Daftar Konflik Sinkronisasi Outbox &amp; Status ({{ count($conflicts) }})</h3>
+        <span class="card-subtitle">Kebijakan: Server Authority / Client Override</span>
     </div>
 
     <div class="table-responsive">
@@ -24,37 +19,48 @@
                     <th>Driver Terkait</th>
                     <th>Versi Server vs Klien</th>
                     <th>Waktu Kejadian</th>
-                    <th>Aksi Resolusi</th>
+                    <th>Aksi</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($conflicts as $c)
+                @php
+                    $conflictId = $c['id'] ?? ($c['conflictId'] ?? null);
+                    $driverLabel = is_array($c['driver'] ?? null)
+                        ? ($c['driver']['displayName'] ?? ($c['driver']['name'] ?? 'Driver Telemetry'))
+                        : ($c['driverName'] ?? ($c['driverId'] ?? 'Driver Telemetry'));
+                @endphp
                 <tr>
-                    <td style="font-family: var(--font-mono); font-size: 12px; color: #38bdf8;">
-                        {{ $c['id'] ?? '-' }}
+                    <td class="mono-accent" style="font-size: 12px;">
+                        {{ $conflictId ?? '-' }}
                     </td>
-                    <td style="font-weight: 600;">
+                    <td style="font-weight: 600; color: var(--text-primary);">
                         {{ $c['entityType'] ?? 'DeliveryOrder' }} #{{ $c['entityId'] ?? '-' }}
                     </td>
-                    <td>{{ $c['driverId'] ?? 'Driver Telemetry' }}</td>
-                    <td style="font-family: var(--font-mono); font-size: 11px;">
+                    <td>{{ is_scalar($driverLabel) ? $driverLabel : 'Driver Telemetry' }}</td>
+                    <td class="mono-muted" style="font-size: 11px;">
                         Server: v{{ $c['serverVersion'] ?? '1' }} | Klien: v{{ $c['clientVersion'] ?? '2' }}
                     </td>
-                    <td style="font-size: 12px; color: var(--text-muted);">
+                    <td class="mono-muted" style="font-size: 12px;">
                         {{ $c['createdAt'] ?? now()->format('Y-m-d H:i') }}
                     </td>
                     <td>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="openResolveConflictModal('{{ $c['id'] }}')">
-                            <i data-lucide="check" style="width: 12px; height: 12px;"></i>
-                            <span>Resolusi</span>
-                        </button>
+                        @if(!empty($conflictId))
+                            <button type="button"
+                                    class="btn btn-secondary btn-sm"
+                                    data-conflict-id="{{ $conflictId }}"
+                                    onclick="openResolveConflictModal(this.dataset.conflictId)">
+                                Resolusi
+                            </button>
+                        @else
+                            <span class="card-subtitle">-</span>
+                        @endif
                     </td>
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="6" style="text-align: center; padding: 40px; color: var(--text-muted);">
-                        <i data-lucide="check-circle" style="width: 32px; height: 32px; color: #10b981; margin-bottom: 8px;"></i>
-                        <div>Tidak ada konflik sinkronisasi yang tertunda. Semua operasi offline driver telah tersinkronisasi mulus.</div>
+                    <td colspan="6" class="empty-cell">
+                        Tidak ada konflik sinkronisasi yang tertunda. Semua operasi offline driver telah tersinkronisasi mulus.
                     </td>
                 </tr>
                 @endforelse
@@ -63,14 +69,13 @@
     </div>
 </div>
 
-<!-- Modal Resolve Conflict -->
 <div id="conflict-modal" class="modal-overlay">
     <div class="modal-container">
         <form id="conflict-form" method="POST" action="">
             @csrf
             <div class="modal-header">
-                <h3 style="font-size: 15px; font-weight: 700; color: var(--text-primary);">Resolusi Konflik Data</h3>
-                <button type="button" onclick="closeResolveConflictModal()" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 18px;">&times;</button>
+                <h3>Resolusi Konflik Data</h3>
+                <button type="button" class="modal-close-btn" onclick="closeResolveConflictModal()">&times;</button>
             </div>
 
             <div class="modal-body">
@@ -101,9 +106,11 @@
 @push('scripts')
 <script>
     function openResolveConflictModal(id) {
-        document.getElementById('conflict-form').action = `/admin/conflicts/${id}/resolve`;
+        if (!id) return;
+        document.getElementById('conflict-form').action = '/admin/conflicts/' + encodeURIComponent(id) + '/resolve';
         document.getElementById('conflict-modal').classList.add('active');
     }
+
     function closeResolveConflictModal() {
         document.getElementById('conflict-modal').classList.remove('active');
     }

@@ -3,75 +3,90 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\ArmadaApiClient;
 use Illuminate\Http\Request;
 
 class AuditLogController extends Controller
 {
+    protected ArmadaApiClient $api;
+
+    public function __construct(ArmadaApiClient $api)
+    {
+        $this->api = $api;
+    }
+
     /**
-     * Read-Only System Audit Log
+     * Read-Only System Activity & Audit Feed aggregated from backend events
      */
     public function index(Request $request)
     {
-        $logs = [
-            [
-                'id' => 'aud-101',
-                'actor' => 'admin (Super Admin)',
-                'action' => 'AUTH_LOGIN_SUCCESS',
-                'entity' => 'UserSession',
-                'entityId' => session('armada_user.id', '6cdde0b9-9807-4d15-a0a8-635ad7c57fcc'),
-                'timestamp' => session('armada_logged_at', now()->toIso8601String()),
-                'result' => 'SUCCESS',
-                'ipAddress' => $request->ip(),
-                'details' => 'Admin portal sign-in verified via JWT bearer exchange',
-            ],
-            [
-                'id' => 'aud-102',
-                'actor' => 'Driver Utama',
-                'action' => 'GPS_TELEMETRY_BATCH',
-                'entity' => 'DriverLocation',
-                'entityId' => '5a3d5134-04dd-4551-a4c7-0907e36e4084',
-                'timestamp' => now()->subMinutes(8)->toIso8601String(),
-                'result' => 'SUCCESS',
-                'ipAddress' => '114.122.34.19',
-                'details' => 'Coordinates batch sent via /v1/me/location/batch',
-            ],
-            [
-                'id' => 'aud-103',
-                'actor' => 'system (Cron Worker)',
-                'action' => 'HEALTH_CHECK_READINESS',
-                'entity' => 'Infrastructure',
-                'entityId' => 'node-pg-redis-cluster',
-                'timestamp' => now()->subMinutes(14)->toIso8601String(),
-                'result' => 'SUCCESS',
-                'ipAddress' => '127.0.0.1',
-                'details' => 'All subsystems (DB, Redis, Storage) verified UP',
-            ],
-            [
-                'id' => 'aud-104',
-                'actor' => 'Driver Smoke Test',
-                'action' => 'EMERGENCY_TRIGGERED',
-                'entity' => 'Emergency',
-                'entityId' => '0b51aa55-ab8b-4cc9-aa68-e70550e93289',
-                'timestamp' => '2026-09-05T02:09:53.009Z',
-                'result' => 'ALERT_TRIGGERED',
-                'ipAddress' => '180.244.12.8',
-                'details' => 'SOS Alert [ACCIDENT] submitted at -6.2088, 106.8456',
-            ],
-            [
-                'id' => 'aud-105',
-                'actor' => 'admin',
-                'action' => 'EMERGENCY_RESOLVED',
-                'entity' => 'Emergency',
-                'entityId' => 'bf30410d-ee98-4268-b4a2-7b95b14a51e8',
-                'timestamp' => '2026-09-05T02:10:58.639Z',
-                'result' => 'SUCCESS',
-                'ipAddress' => '127.0.0.1',
-                'details' => 'Emergency marked as resolved by Administrator',
-            ],
+        $token = session('armada_access_token');
+        $user = session('armada_user', []);
+
+        $logs = [];
+
+        // Current admin session event
+        $logs[] = [
+            'actor' => ($user['username'] ?? 'admin') . ' (' . strtoupper($user['role'] ?? 'ADMIN') . ')',
+            'action' => 'ADMIN_SESSION_ACTIVE',
+            'entity' => 'UserSession',
+            'entityId' => $user['id'] ?? '-',
+            'timestamp' => session('armada_logged_at', now()->toIso8601String()),
+            'result' => 'SUCCESS',
+            'details' => 'Sesi login Admin Web terverifikasi via JWT backend.',
         ];
 
+        // Emergency events from backend
+        $emergenciesRes = $this->api->getEmergencies($token);
+        foreach ($this->api->extractList($emergenciesRes, 'emergencies') as $em) {
+            $driverName = $em['driver']['displayName'] ?? 'Driver';
+            if (!empty($em['triggeredAt'])) {
+                $logs[] = [
+                    'actor' => $driverName,
+                    'action' => 'EMERGENCY_TRIGGERED',
+                    'entity' => 'Emergency',
+                    'entityId' => $em['id'] ?? '-',
+                    'timestamp' => $em['triggeredAt'],
+                    'result' => 'ALERT',
+                    'details' => 'SOS [' . ($em['emergencyType'] ?? 'INCIDENT') . '] ' . ($em['note'] ?? ''),
+                ];
+            }
+            if (!empty($em['resolvedAt'])) {
+                $logs[] = [
+                    'actor' => $em['resolvedBy'] ?? 'Admin/Owner',
+                    'action' => 'EMERGENCY_RESOLVED',
+                    'entity' => 'Emergency',
+                    'entityId' => $em['id'] ?? '-',
+                    'timestamp' => $em['resolvedAt'],
+                    'result' => 'SUCCESS',
+                    'details' => 'Insiden darurat ditandai RESOLVED.',
+                ];
+            }
+        }
+
+        // Delivery lifecycle events from backend
+        $deliveriesRes = $this->api->getDeliveries($token);
+        foreach ($this->api->extractList($deliveriesRes, 'deliveries') as $del) {
+            $code = $del['deliveryCode'] ?? '-';
+            $status = strtoupper($del['status'] ?? 'UNKNOWN');
+            $timestamp = $del['completedAt'] ?? ($del['updatedAt'] ?? ($del['createdAt'] ?? null));
+            if ($timestamp) {
+                $logs[] = [
+                    'actor' => $del['driver']['displayName'] ?? ($del['createdBy'] ?? 'System'),
+                    'action' => 'DELIVERY_' . $status,
+                    'entity' => 'DeliveryOrder',
+                    'entityId' => $del['id'] ?? '-',
+                    'timestamp' => $timestamp,
+                    'result' => in_array($status, ['FAILED', 'CANCELLED'], true) ? 'WARNING' : 'SUCCESS',
+                    'details' => "Order {$code} berstatus {$status}" . (!empty($del['vehicle']['plateNumber']) ? " ({$del['vehicle']['plateNumber']})" : ''),
+                ];
+            }
+        }
+
+        usort($logs, fn($a, $b) => strcmp((string) ($b['timestamp'] ?? ''), (string) ($a['timestamp'] ?? '')));
+
         return view('admin.audit.index', [
-            'logs' => $logs,
+            'logs' => array_slice($logs, 0, 50),
         ]);
     }
 }

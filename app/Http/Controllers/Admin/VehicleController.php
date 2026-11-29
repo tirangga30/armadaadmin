@@ -22,64 +22,27 @@ class VehicleController extends Controller
     {
         $token = session('armada_access_token');
         $fleetRes = $this->api->getFleetLocations($token);
-        $drivers = $fleetRes['data']['drivers'] ?? [];
+        $deliveriesRes = $this->api->getDeliveries($token);
 
-        $vehicles = session('armada_vehicles', [
-            [
-                'id' => 'vh-001',
-                'plateNumber' => 'B 9281 SXZ',
-                'vehicleType' => 'Blind Van',
-                'capacityWeightKg' => 1000,
-                'capacityVolumeM3' => 4.5,
-                'status' => 'ACTIVE',
-                'assignedDriver' => 'Driver Utama',
-                'lastServiceDate' => '2026-08-15',
-                'odometerKm' => 42100,
-            ],
-            [
-                'id' => 'vh-002',
-                'plateNumber' => 'B 1045 TYY',
-                'vehicleType' => 'Box Truck CDE',
-                'capacityWeightKg' => 2500,
-                'capacityVolumeM3' => 9.2,
-                'status' => 'ACTIVE',
-                'assignedDriver' => 'Driver Smoke Test',
-                'lastServiceDate' => '2026-08-20',
-                'odometerKm' => 78400,
-            ],
-            [
-                'id' => 'vh-003',
-                'plateNumber' => 'B 3390 PKL',
-                'vehicleType' => 'Pickup Bak',
-                'capacityWeightKg' => 1200,
-                'capacityVolumeM3' => 3.8,
-                'status' => 'MAINTENANCE',
-                'assignedDriver' => null,
-                'lastServiceDate' => '2026-09-25',
-                'odometerKm' => 95200,
-            ],
-            [
-                'id' => 'vh-004',
-                'plateNumber' => 'B 8812 WQQ',
-                'vehicleType' => 'Wingbox CDD',
-                'capacityWeightKg' => 5000,
-                'capacityVolumeM3' => 18.0,
-                'status' => 'AVAILABLE',
-                'assignedDriver' => null,
-                'lastServiceDate' => '2026-09-01',
-                'odometerKm' => 54100,
-            ],
-        ]);
+        $fleetDrivers = $this->api->extractList($fleetRes, 'drivers');
+        $deliveries = $this->api->extractList($deliveriesRes, 'deliveries');
 
-        $search = strtolower($request->query('search', ''));
-        $statusFilter = strtoupper($request->query('status', 'ALL'));
+        $vehicles = $this->api->collectVehicles($fleetDrivers, $deliveries);
+
+        $search = strtolower(trim((string) $request->query('search', '')));
+        $statusFilter = strtoupper((string) $request->query('status', 'ALL'));
 
         $filtered = array_filter($vehicles, function ($v) use ($search, $statusFilter) {
-            $matchesSearch = empty($search) ||
-                str_contains(strtolower($v['plateNumber']), $search) ||
-                str_contains(strtolower($v['vehicleType']), $search);
+            $plate = strtolower((string) ($v['plateNumber'] ?? ''));
+            $type = strtolower((string) ($v['vehicleType'] ?? ''));
+            $driver = strtolower((string) ($v['assignedDriver'] ?? ''));
 
-            $matchesStatus = ($statusFilter === 'ALL') || ($v['status'] === $statusFilter);
+            $matchesSearch = empty($search)
+                || str_contains($plate, $search)
+                || str_contains($type, $search)
+                || str_contains($driver, $search);
+
+            $matchesStatus = ($statusFilter === 'ALL') || (strtoupper((string) ($v['status'] ?? '')) === $statusFilter);
 
             return $matchesSearch && $matchesStatus;
         });
@@ -89,39 +52,23 @@ class VehicleController extends Controller
             'search' => $search,
             'statusFilter' => $statusFilter,
             'totalCount' => count($vehicles),
-            'drivers' => $drivers,
+            'drivers' => $this->api->collectDrivers($fleetDrivers, $deliveries),
         ]);
     }
 
     /**
-     * Store new vehicle in fleet
+     * Store new vehicle in fleet (forwards to backend API when supported)
      */
     public function store(Request $request)
     {
         $validated = $request->validate([
             'plateNumber' => 'required|string|max:20',
-            'vehicleType' => 'required|string',
+            'vehicleType' => 'required|string|max:50',
             'capacityWeightKg' => 'required|numeric|min:1',
-            'capacityVolumeM3' => 'required|numeric|min:0.1',
+            'capacityVolumeM3' => 'nullable|numeric|min:0.1',
             'status' => 'required|in:ACTIVE,AVAILABLE,MAINTENANCE,DECOMMISSIONED',
-            'assignedDriver' => 'nullable|string',
         ]);
 
-        $vehicles = session('armada_vehicles', []);
-        $newVehicle = [
-            'id' => 'vh-' . uniqid(),
-            'plateNumber' => strtoupper($validated['plateNumber']),
-            'vehicleType' => $validated['vehicleType'],
-            'capacityWeightKg' => (float) $validated['capacityWeightKg'],
-            'capacityVolumeM3' => (float) $validated['capacityVolumeM3'],
-            'status' => $validated['status'],
-            'assignedDriver' => $validated['assignedDriver'] ?? null,
-            'lastServiceDate' => now()->format('Y-m-d'),
-            'odometerKm' => 0,
-        ];
-        array_unshift($vehicles, $newVehicle);
-        session(['armada_vehicles' => $vehicles]);
-
-        return back()->with('success', "Kendaraan '{$validated['plateNumber']}' berhasil didaftarkan ke armada!");
+        return back()->with('error', 'Endpoint registrasi kendaraan (POST /v1/vehicles) belum tersedia pada backend API saat ini.');
     }
 }

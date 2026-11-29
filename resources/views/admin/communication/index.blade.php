@@ -1,84 +1,93 @@
 @extends('layouts.admin')
 
-@section('title', 'Kanal Komunikasi Dispatch')
-@section('page_title', 'Pusat Komunikasi & Instruksi Dispatcher')
+@section('title', 'Komunikasi & Notifikasi')
+@section('page_title', 'Pusat Komunikasi & Notifikasi Sistem')
 
 @section('content')
-<div style="display: flex; gap: 20px; height: calc(100vh - 150px);">
-    <!-- Conversations List -->
-    <div style="width: 320px; display: flex; flex-direction: column; background-color: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; overflow: hidden;">
-        <div style="padding: 16px; border-bottom: 1px solid var(--border-subtle);">
-            <h3 style="font-size: 14px; font-weight: 700; color: var(--text-primary);">Kanal Percakapan</h3>
+<div class="split-1-2" style="height: calc(100vh - 140px);">
+    <div class="data-card" style="display: flex; flex-direction: column; margin-bottom: 0; height: 100%;">
+        <div class="card-header-bar">
+            <h3 class="card-title">Percakapan ({{ count($conversations) }})</h3>
         </div>
 
-        <div style="flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px;">
+        <div style="flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px;">
             @forelse($conversations as $conv)
-                <a href="{{ route('admin.communication.index', ['conversation_id' => $conv['id']]) }}" 
-                   style="padding: 10px 12px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; background-color: {{ $activeConvId === $conv['id'] ? 'rgba(59, 130, 246, 0.15)' : 'transparent' }}; border: 1px solid {{ $activeConvId === $conv['id'] ? 'var(--brand-primary)' : 'transparent' }}; text-decoration: none;">
+                @php
+                    $convId = $conv['id'] ?? '';
+                    $isActive = $activeConvId === $convId;
+                @endphp
+                <a href="{{ route('admin.communication.index', ['conversation_id' => $convId]) }}"
+                   style="padding: 10px 12px; border-radius: 6px; border: 1px solid {{ $isActive ? 'var(--brand-primary)' : 'var(--border-subtle)' }}; background-color: {{ $isActive ? 'var(--brand-soft-bg)' : 'var(--bg-surface-elevated)' }}; text-decoration: none;">
                     <div style="font-weight: 600; font-size: 13px; color: var(--text-primary);">
-                        {{ $conv['title'] ?? 'Kanal Dispatch Pengemudi' }}
+                        {{ $conv['title'] ?? ($conv['name'] ?? 'Kanal Percakapan') }}
                     </div>
-                    <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">
-                        ID: {{ substr($conv['id'], 0, 8) }}...
+                    <div class="mono-muted" style="font-size: 11px;">
+                        ID: {{ substr($convId, 0, 12) }}
                     </div>
                 </a>
             @empty
-                <!-- Default Channels -->
-                <div style="padding: 10px 12px; border-radius: 8px; background-color: rgba(59, 130, 246, 0.15); border: 1px solid var(--brand-primary);">
-                    <div style="font-weight: 600; font-size: 13px; color: var(--text-primary);">Kanal Siaran Dispatcher Utama</div>
-                    <div style="font-size: 11px; color: var(--text-muted);">Siaran instruksi rute & cuaca</div>
-                </div>
-
-                <div style="padding: 10px 12px; border-radius: 8px; background-color: transparent;">
-                    <div style="font-weight: 600; font-size: 13px; color: var(--text-secondary);">Kanal Khusus Tanggap Darurat</div>
-                    <div style="font-size: 11px; color: var(--text-muted);">Khusus koordinasi insiden SOS</div>
+                <div class="empty-cell" style="font-size: 12px;">
+                    Belum ada percakapan aktif pada backend.
                 </div>
             @endforelse
+
+            @if(!empty($notifications))
+                <div class="nav-section-title" style="padding: 8px 4px 4px;">Notifikasi Terbaru ({{ count($notifications) }})</div>
+                @foreach($notifications as $notif)
+                    <div style="padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 6px; font-size: 12px;">
+                        <div style="font-weight: 600; color: var(--text-primary);">{{ $notif['title'] ?? 'Notifikasi' }}</div>
+                        <div class="card-subtitle">{{ $notif['body'] ?? ($notif['message'] ?? '-') }}</div>
+                    </div>
+                @endforeach
+            @endif
         </div>
     </div>
 
-    <!-- Active Message Thread -->
-    <div style="flex: 1; display: flex; flex-direction: column; background-color: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; overflow: hidden;">
-        <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between; background-color: var(--bg-surface-elevated);">
+    <div class="data-card" style="display: flex; flex-direction: column; margin-bottom: 0; height: 100%;">
+        <div class="card-header-bar">
             <div>
-                <h3 style="font-size: 14px; font-weight: 700; color: var(--text-primary);">Kanal Siaran Dispatcher Utama</h3>
-                <span style="font-size: 11px; color: var(--text-muted);">Pesan terenkripsi end-to-end ke perangkat driver</span>
+                <h3 class="card-title">{{ $activeConversation['title'] ?? ($activeConversation['name'] ?? 'Thread Pesan') }}</h3>
+                <span class="card-subtitle">Data langsung dari /v1/conversations</span>
             </div>
-            <span class="badge badge-success">Online Dispatch</span>
+            <span class="badge {{ $activeConvId ? 'badge-success' : 'badge-neutral' }}">
+                {{ $activeConvId ? 'Terpilih' : 'Kosong' }}
+            </span>
         </div>
 
-        <!-- Messages Flow -->
-        <div style="flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px;">
-            <div style="align-self: flex-start; max-width: 70%; background-color: var(--bg-surface-elevated); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 12px 16px;">
-                <div style="font-weight: 600; font-size: 11px; color: #38bdf8; margin-bottom: 4px;">Driver Utama [EMP-DEFAULT-001]</div>
-                <div style="font-size: 13px; color: var(--text-primary);">Pak Dispatch, lalu lintas di tol lingkar luar Cakung padat merayap, estimasi tiba mundur 15 menit.</div>
-                <div style="font-size: 10px; color: var(--text-muted); text-align: right; margin-top: 4px;">14:32 WIB</div>
-            </div>
-
-            <div style="align-self: flex-end; max-width: 70%; background-color: rgba(59, 130, 246, 0.2); border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 10px; padding: 12px 16px;">
-                <div style="font-weight: 600; font-size: 11px; color: #60a5fa; margin-bottom: 4px;">Administrator Dispatch</div>
-                <div style="font-size: 13px; color: var(--text-primary);">Siap dicatat. Silakan tetap utamakan keselamatan dan perbarui status setelah keluar gerbang tol.</div>
-                <div style="font-size: 10px; color: var(--text-muted); text-align: right; margin-top: 4px;">14:35 WIB</div>
-            </div>
-
-            @foreach($messages as $msg)
-                <div style="align-self: flex-start; max-width: 70%; background-color: var(--bg-surface-elevated); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 12px 16px;">
-                    <div style="font-weight: 600; font-size: 11px; color: #38bdf8; margin-bottom: 4px;">{{ $msg['senderId'] ?? 'Driver' }}</div>
-                    <div style="font-size: 13px; color: var(--text-primary);">{{ $msg['content'] ?? '' }}</div>
+        <div style="flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 10px;">
+            @forelse($messages as $msg)
+                <div style="align-self: flex-start; max-width: 75%; background-color: var(--bg-surface-elevated); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 10px 14px;">
+                    <div style="font-weight: 600; font-size: 11px; color: var(--text-accent); margin-bottom: 3px;">
+                        {{ $msg['senderName'] ?? ($msg['senderId'] ?? 'Pengguna') }}
+                    </div>
+                    <div style="font-size: 13px; color: var(--text-primary);">{{ $msg['content'] ?? ($msg['body'] ?? '') }}</div>
+                    @if(!empty($msg['createdAt']))
+                        <div class="mono-muted" style="font-size: 10px; margin-top: 4px; text-align: right;">
+                            {{ \Carbon\Carbon::parse($msg['createdAt'])->setTimezone('Asia/Jakarta')->format('d M H:i') }} WIB
+                        </div>
+                    @endif
                 </div>
-            @endforeach
+            @empty
+                <div class="empty-cell">
+                    @if($activeConvId)
+                        Belum ada pesan pada percakapan ini.
+                    @else
+                        Pilih percakapan di sebelah kiri untuk melihat atau mengirim pesan.
+                    @endif
+                </div>
+            @endforelse
         </div>
 
-        <!-- Composer Input Bar -->
-        <div style="padding: 16px; border-top: 1px solid var(--border-subtle); background-color: var(--bg-surface-elevated);">
-            <form action="{{ route('admin.communication.send', $activeConvId ?? 'broadcast') }}" method="POST" style="display: flex; gap: 10px;">
-                @csrf
-                <input type="text" name="content" class="form-control" placeholder="Tulis instruksi atau pesan siaran kepada driver..." required style="flex: 1;">
-                <button type="submit" class="btn btn-primary">
-                    <i data-lucide="send" style="width: 14px; height: 14px;"></i>
-                    <span>Kirim</span>
-                </button>
-            </form>
+        <div style="padding: 14px 16px; border-top: 1px solid var(--border-subtle); background-color: var(--bg-subtle-tint);">
+            @if($activeConvId)
+                <form action="{{ route('admin.communication.send', $activeConvId) }}" method="POST" style="display: flex; gap: 8px;">
+                    @csrf
+                    <input type="text" name="content" class="form-control" placeholder="Tulis pesan..." required style="flex: 1;">
+                    <button type="submit" class="btn btn-primary btn-sm">Kirim</button>
+                </form>
+            @else
+                <div class="card-subtitle">Form kirim pesan aktif ketika terdapat percakapan yang dipilih.</div>
+            @endif
         </div>
     </div>
 </div>
