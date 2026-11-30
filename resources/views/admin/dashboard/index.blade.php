@@ -31,7 +31,7 @@
         <div class="metric-value">{{ $metrics['totalDeliveriesCount'] }}</div>
         <div class="metric-sub">
             <span class="badge badge-info">{{ $metrics['activeDeliveriesCount'] }} Aktif</span>
-            <span>Data Backend</span>
+            <span>Lintas Owner</span>
         </div>
     </div>
 
@@ -49,13 +49,13 @@
     </div>
 
     <div class="metric-card">
-        <div class="metric-label">Konflik &amp; Infrastruktur</div>
+        <div class="metric-label">Konflik Pengiriman</div>
         <div class="metric-value">{{ $metrics['unresolvedConflicts'] }}</div>
         <div class="metric-sub">
             <span class="badge {{ $metrics['unresolvedConflicts'] > 0 ? 'badge-warning' : 'badge-neutral' }}">
                 {{ $metrics['unresolvedConflicts'] > 0 ? 'Perlu Resolusi' : 'Tersinkronisasi Penuh' }}
             </span>
-            <span>API: {{ $metrics['systemHealth']['status'] }} ({{ $metrics['systemHealth']['uptimeFormatted'] }})</span>
+            <span>Peninjauan POD</span>
         </div>
     </div>
 </div>
@@ -63,111 +63,99 @@
 <div class="split-2-1">
     <div class="data-card" style="margin-bottom: 0;">
         <div class="card-header-bar">
-            <h3 class="card-title">Peta Operasional Armada Terkini</h3>
-            <a href="{{ route('admin.fleet.index') }}" class="btn btn-secondary btn-sm">Buka Peta Penuh</a>
+            <h3 class="card-title">Pengiriman Terbaru (Lintas Owner)</h3>
+            <a href="{{ route('admin.deliveries.index') }}" class="btn btn-secondary btn-sm">Lihat Semua</a>
         </div>
-        <div id="dashboard-map" class="fleet-map-container"></div>
+        <div class="table-responsive">
+            <table class="armada-table">
+                <thead>
+                    <tr>
+                        <th>Kode Delivery</th>
+                        <th>Driver &amp; Kendaraan</th>
+                        <th>Tujuan</th>
+                        <th>Mode Rute</th>
+                        <th>Status</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse($recentDeliveries as $del)
+                    @php
+                        $dStatus = strtoupper($del['status'] ?? 'UNKNOWN');
+                        $dBadge = match(true) {
+                            in_array($dStatus, ['COMPLETED', 'DELIVERED']) => 'badge-success',
+                            in_array($dStatus, ['EN_ROUTE', 'ACCEPTED', 'ARRIVED', 'UNLOADING']) => 'badge-info',
+                            $dStatus === 'ASSIGNED' => 'badge-warning',
+                            in_array($dStatus, ['FAILED', 'CANCELLED']) => 'badge-danger',
+                            default => 'badge-neutral',
+                        };
+                        $firstStop = is_array($del['stops'] ?? null) && !empty($del['stops']) ? $del['stops'][0] : null;
+                    @endphp
+                    <tr>
+                        <td class="mono-accent">{{ $del['deliveryCode'] ?? '-' }}</td>
+                        <td>
+                            <div style="font-weight: 600; color: var(--text-primary);">{{ $del['driver']['displayName'] ?? 'Belum ditugaskan' }}</div>
+                            <div class="mono-muted" style="font-size: 11px;">{{ $del['vehicle']['plateNumber'] ?? '-' }}</div>
+                        </td>
+                        <td>{{ $firstStop['destinationName'] ?? '-' }} ({{ count($del['stops'] ?? []) }} titik)</td>
+                        <td><span class="badge badge-neutral">{{ $del['routeMode'] ?? 'MANUAL' }}</span></td>
+                        <td><span class="badge {{ $dBadge }}">{{ $dStatus }}</span></td>
+                        <td>
+                            <a href="{{ route('admin.deliveries.show', $del['id']) }}" class="btn btn-secondary btn-sm">Detail</a>
+                        </td>
+                    </tr>
+                    @empty
+                    <tr>
+                        <td colspan="6" class="empty-cell">Belum ada data pengiriman yang terdata.</td>
+                    </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
     </div>
 
     <div class="data-card" style="margin-bottom: 0;">
         <div class="card-header-bar">
-            <h3 class="card-title">Status Sub-Sistem Backend</h3>
-            <a href="{{ route('admin.monitoring.index') }}" class="btn btn-secondary btn-sm">Detail</a>
+            <h3 class="card-title">Ringkasan Operasional</h3>
+            <a href="{{ route('admin.vehicles.index') }}" class="btn btn-secondary btn-sm">Kelola Armada</a>
         </div>
         <div style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
             <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle);">
                 <div>
-                    <div style="font-weight: 600; font-size: 13px;">PostgreSQL + PostGIS</div>
-                    <div class="card-subtitle">Database Utama &amp; Spasial GPS</div>
+                    <div style="font-weight: 600; font-size: 13px;">Kesiapan Armada</div>
+                    <div class="card-subtitle">Driver tersedia siap ditugaskan</div>
                 </div>
-                <span class="badge {{ $metrics['systemHealth']['database'] === 'up' ? 'badge-success' : 'badge-danger' }}">
-                    {{ strtoupper($metrics['systemHealth']['database']) }}
-                </span>
+                <span class="badge badge-success">{{ $metrics['availableDrivers'] ?? 0 }} Siap</span>
             </div>
 
             <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle);">
                 <div>
-                    <div style="font-weight: 600; font-size: 13px;">Redis Cache</div>
-                    <div class="card-subtitle">Buffer Telemetry &amp; Pub/Sub</div>
+                    <div style="font-weight: 600; font-size: 13px;">Pengemudi Bertugas</div>
+                    <div class="card-subtitle">Driver dalam tugas pengiriman</div>
                 </div>
-                <span class="badge {{ $metrics['systemHealth']['redis'] === 'up' ? 'badge-success' : 'badge-danger' }}">
-                    {{ strtoupper($metrics['systemHealth']['redis']) }}
-                </span>
+                <span class="badge badge-info">{{ $metrics['activeDeliveryDrivers'] ?? 0 }} Driver</span>
             </div>
 
             <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle);">
                 <div>
-                    <div style="font-weight: 600; font-size: 13px;">Object Storage</div>
-                    <div class="card-subtitle">Proof of Delivery (POD) &amp; Media</div>
+                    <div style="font-weight: 600; font-size: 13px;">Konflik Sinkronisasi</div>
+                    <div class="card-subtitle">Memerlukan peninjauan POD</div>
                 </div>
-                <span class="badge {{ $metrics['systemHealth']['storage'] === 'up' ? 'badge-success' : 'badge-danger' }}">
-                    {{ strtoupper($metrics['systemHealth']['storage']) }}
+                <span class="badge {{ ($metrics['unresolvedConflicts'] ?? 0) > 0 ? 'badge-warning' : 'badge-neutral' }}">
+                    {{ $metrics['unresolvedConflicts'] ?? 0 }} Kasus
                 </span>
             </div>
 
             <div style="display: flex; justify-content: space-between; align-items: center;">
                 <div>
-                    <div style="font-weight: 600; font-size: 13px;">Node.js Memory Heap</div>
-                    <div class="card-subtitle">Memori Runtime API</div>
+                    <div style="font-weight: 600; font-size: 13px;">Insiden Darurat (SOS)</div>
+                    <div class="card-subtitle">Sinyal darurat belum terselesaikan</div>
                 </div>
-                <span class="badge {{ $metrics['systemHealth']['memory'] === 'up' ? 'badge-success' : 'badge-danger' }}">
-                    {{ strtoupper($metrics['systemHealth']['memory']) }}
+                <span class="badge {{ ($metrics['activeEmergenciesCount'] ?? 0) > 0 ? 'badge-danger' : 'badge-neutral' }}">
+                    {{ $metrics['activeEmergenciesCount'] ?? 0 }} Sinyal
                 </span>
             </div>
         </div>
-    </div>
-</div>
-
-<div class="data-card">
-    <div class="card-header-bar">
-        <h3 class="card-title">Pengiriman Terbaru</h3>
-        <a href="{{ route('admin.deliveries.index') }}" class="btn btn-secondary btn-sm">Lihat Semua</a>
-    </div>
-    <div class="table-responsive">
-        <table class="armada-table">
-            <thead>
-                <tr>
-                    <th>Kode Delivery</th>
-                    <th>Driver &amp; Kendaraan</th>
-                    <th>Tujuan</th>
-                    <th>Mode Rute</th>
-                    <th>Status</th>
-                    <th>Aksi</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse($recentDeliveries as $del)
-                @php
-                    $dStatus = strtoupper($del['status'] ?? 'UNKNOWN');
-                    $dBadge = match(true) {
-                        in_array($dStatus, ['COMPLETED', 'DELIVERED']) => 'badge-success',
-                        in_array($dStatus, ['EN_ROUTE', 'ACCEPTED', 'ARRIVED', 'UNLOADING']) => 'badge-info',
-                        $dStatus === 'ASSIGNED' => 'badge-warning',
-                        in_array($dStatus, ['FAILED', 'CANCELLED']) => 'badge-danger',
-                        default => 'badge-neutral',
-                    };
-                    $firstStop = is_array($del['stops'] ?? null) && !empty($del['stops']) ? $del['stops'][0] : null;
-                @endphp
-                <tr>
-                    <td class="mono-accent">{{ $del['deliveryCode'] ?? '-' }}</td>
-                    <td>
-                        <div style="font-weight: 600; color: var(--text-primary);">{{ $del['driver']['displayName'] ?? 'Belum ditugaskan' }}</div>
-                        <div class="mono-muted" style="font-size: 11px;">{{ $del['vehicle']['plateNumber'] ?? '-' }}</div>
-                    </td>
-                    <td>{{ $firstStop['destinationName'] ?? '-' }} ({{ count($del['stops'] ?? []) }} titik)</td>
-                    <td><span class="badge badge-neutral">{{ $del['routeMode'] ?? 'MANUAL' }}</span></td>
-                    <td><span class="badge {{ $dBadge }}">{{ $dStatus }}</span></td>
-                    <td>
-                        <a href="{{ route('admin.deliveries.show', $del['id']) }}" class="btn btn-secondary btn-sm">Detail</a>
-                    </td>
-                </tr>
-                @empty
-                <tr>
-                    <td colspan="6" class="empty-cell">Belum ada data pengiriman dari backend.</td>
-                </tr>
-                @endforelse
-            </tbody>
-        </table>
     </div>
 </div>
 
@@ -207,7 +195,13 @@
                         <span class="badge badge-danger">{{ $em['emergencyType'] ?? 'INCIDENT' }}</span>
                     </td>
                     <td class="mono-muted" style="font-size: 12px;">
-                        {{ $em['latitude'] ?? '-' }}, {{ $em['longitude'] ?? '-' }}
+                        @if(isset($em['latitude'], $em['longitude']))
+                            <a href="https://maps.google.com/?q={{ $em['latitude'] }},{{ $em['longitude'] }}" target="_blank" rel="noopener">
+                                {{ $em['latitude'] }}, {{ $em['longitude'] }}
+                            </a>
+                        @else
+                            -
+                        @endif
                     </td>
                     <td>
                         @if(strtoupper($em['status'] ?? '') === 'TRIGGERED')
@@ -241,82 +235,3 @@
     </div>
 </div>
 @endsection
-
-@push('scripts')
-<script>
-    document.addEventListener("DOMContentLoaded", function () {
-        var map = L.map('dashboard-map', {
-            zoomControl: true,
-            attributionControl: false
-        }).setView([-6.2088, 106.8456], 11);
-
-        window.ArmadaTheme.attachTileLayer(map);
-
-        var drivers = @json($drivers);
-        var emergencies = @json($recentEmergencies);
-        var bounds = [];
-
-        drivers.forEach(function (d) {
-            if (!d.location || d.location.latitude == null || d.location.longitude == null) {
-                return;
-            }
-            var lat = parseFloat(d.location.latitude);
-            var lng = parseFloat(d.location.longitude);
-            if (isNaN(lat) || isNaN(lng)) return;
-
-            bounds.push([lat, lng]);
-            var isAvailable = (d.operationalStatus === 'AVAILABLE' || d.operationalStatus === 'ONLINE');
-            var color = isAvailable ? '#059669' : '#2563eb';
-
-            var customIcon = L.divIcon({
-                className: 'driver-map-pin',
-                html: '<div style="background-color:' + color + ';width:12px;height:12px;border-radius:50%;border:2px solid #fff;"></div>',
-                iconSize: [12, 12]
-            });
-
-            var m = L.marker([lat, lng], { icon: customIcon }).addTo(map);
-            m.bindPopup(
-                '<div style="font-family:var(--font-sans);padding:2px;">' +
-                '<div style="font-weight:700;color:var(--text-primary);">' + (d.driverName || 'Driver') + '</div>' +
-                '<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">' + (d.employeeCode || '-') + '</div>' +
-                '<div style="margin-top:4px;font-size:11px;">Status: ' + (d.operationalStatus || '-') + '</div>' +
-                '<div style="font-size:11px;color:var(--text-secondary);">Kendaraan: ' + (d.plateNumber || '-') + '</div>' +
-                '</div>'
-            );
-        });
-
-        emergencies.forEach(function (em) {
-            if (em.latitude == null || em.longitude == null) return;
-            var lat = parseFloat(em.latitude);
-            var lng = parseFloat(em.longitude);
-            if (isNaN(lat) || isNaN(lng)) return;
-
-            bounds.push([lat, lng]);
-            var isTriggered = (em.status === 'TRIGGERED');
-            var color = isTriggered ? '#dc2626' : '#64748b';
-            var customIcon = L.divIcon({
-                className: 'emergency-map-pin',
-                html: '<div style="background-color:' + color + ';width:14px;height:14px;border-radius:50%;border:2px solid #fff;"></div>',
-                iconSize: [14, 14]
-            });
-
-            var m = L.marker([lat, lng], { icon: customIcon }).addTo(map);
-            m.bindPopup(
-                '<div style="font-family:var(--font-sans);padding:2px;">' +
-                '<div style="font-weight:700;color:var(--status-danger-text);">INSIDEN: ' + (em.emergencyType || 'SOS') + '</div>' +
-                '<div style="font-size:12px;color:var(--text-primary);margin-top:2px;">' + (em.driver ? em.driver.displayName : 'Driver') + '</div>' +
-                '<div style="font-size:11px;color:var(--text-muted);">Status: ' + (em.status || '-') + '</div>' +
-                '</div>'
-            );
-        });
-
-        if (bounds.length === 1) {
-            map.setView(bounds[0], 13);
-        } else if (bounds.length > 1) {
-            map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
-        }
-
-        setTimeout(function () { map.invalidateSize(); }, 250);
-    });
-</script>
-@endpush

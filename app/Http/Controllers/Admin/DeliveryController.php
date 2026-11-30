@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\AdminAuditService;
 use App\Services\ArmadaApiClient;
 use Illuminate\Http\Request;
 
@@ -16,7 +17,7 @@ class DeliveryController extends Controller
     }
 
     /**
-     * Delivery Orders Overview
+     * Delivery Orders Overview (Cross-Owner Oversight)
      */
     public function index(Request $request)
     {
@@ -43,6 +44,7 @@ class DeliveryController extends Controller
             $code = strtolower((string) ($d['deliveryCode'] ?? ($d['orderNumber'] ?? '')));
             $driverName = strtolower((string) ($d['driver']['displayName'] ?? ''));
             $plate = strtolower((string) ($d['vehicle']['plateNumber'] ?? ''));
+            $ownerId = strtolower((string) ($d['createdBy'] ?? ''));
             $stopsText = strtolower(implode(' ', array_map(
                 fn($s) => ($s['destinationName'] ?? '') . ' ' . ($s['address'] ?? ''),
                 is_array($d['stops'] ?? null) ? $d['stops'] : []
@@ -51,6 +53,7 @@ class DeliveryController extends Controller
             $matchesSearch = str_contains($code, $search)
                 || str_contains($driverName, $search)
                 || str_contains($plate, $search)
+                || str_contains($ownerId, $search)
                 || str_contains($stopsText, $search);
 
             return $matchesStatus && $matchesSearch;
@@ -65,88 +68,7 @@ class DeliveryController extends Controller
     }
 
     /**
-     * Show Delivery Creation Form
-     */
-    public function create()
-    {
-        $token = session('armada_access_token');
-        $fleetRes = $this->api->getFleetLocations($token);
-        $deliveriesRes = $this->api->getDeliveries($token);
-
-        $fleetDrivers = $this->api->extractList($fleetRes, 'drivers');
-        $deliveries = $this->api->extractList($deliveriesRes, 'deliveries');
-
-        return view('admin.deliveries.create', [
-            'drivers' => $this->api->collectDrivers($fleetDrivers, $deliveries),
-            'vehicles' => $this->api->collectVehicles($fleetDrivers, $deliveries),
-        ]);
-    }
-
-    /**
-     * Store Delivery Order via Backend
-     */
-    public function store(Request $request)
-    {
-        $validated = $request->validate([
-            'deliveryCode' => 'required|string|max:60',
-            'driverId' => 'nullable|string',
-            'vehicleId' => 'nullable|string',
-            'routeMode' => 'required|in:MANUAL,RECOMMENDED_2OPT,AUTOMATIC',
-            'itemCode' => 'required|string|max:40',
-            'itemName' => 'required|string|max:120',
-            'quantity' => 'required|integer|min:1',
-            'unit' => 'required|string|max:20',
-            'weightKg' => 'nullable|numeric|min:0',
-            'destinationName' => 'required|string|max:150',
-            'address' => 'required|string|max:255',
-            'latitude' => 'required|numeric|between:-90,90',
-            'longitude' => 'required|numeric|between:-180,180',
-        ]);
-
-        $token = session('armada_access_token');
-
-        $payload = [
-            'deliveryCode' => $validated['deliveryCode'],
-            'routeMode' => $validated['routeMode'],
-            'items' => [
-                [
-                    'itemCode' => $validated['itemCode'],
-                    'itemName' => $validated['itemName'],
-                    'quantity' => (int) $validated['quantity'],
-                    'unit' => strtoupper($validated['unit']),
-                    'weightKg' => isset($validated['weightKg']) ? (float) $validated['weightKg'] : null,
-                ],
-            ],
-            'stops' => [
-                [
-                    'sequence' => 1,
-                    'destinationName' => $validated['destinationName'],
-                    'address' => $validated['address'],
-                    'latitude' => (float) $validated['latitude'],
-                    'longitude' => (float) $validated['longitude'],
-                    'geofenceRadiusM' => 100,
-                ],
-            ],
-        ];
-
-        if (!empty($validated['driverId'])) {
-            $payload['driverId'] = $validated['driverId'];
-        }
-        if (!empty($validated['vehicleId'])) {
-            $payload['vehicleId'] = $validated['vehicleId'];
-        }
-
-        $res = $this->api->createDelivery($payload, $token);
-
-        if (!($res['success'] ?? false)) {
-            return back()->withInput()->with('error', 'Gagal membuat pengiriman: ' . ($res['error']['message'] ?? 'Ditolak backend.'));
-        }
-
-        return redirect()->route('admin.deliveries.index')->with('success', "Order pengiriman {$validated['deliveryCode']} berhasil dibuat.");
-    }
-
-    /**
-     * Show Delivery Detail
+     * Show Delivery Detail & POD Review
      */
     public function show(string $id)
     {
@@ -176,8 +98,12 @@ class DeliveryController extends Controller
         $res = $this->api->completeDelivery($id, $token);
 
         if (!($res['success'] ?? false)) {
-            return back()->with('error', 'Gagal menyelesaikan pengiriman: ' . ($res['error']['message'] ?? 'Operasi ditolak backend.'));
+            $errMsg = $res['error']['message'] ?? 'Operasi ditolak backend.';
+            AdminAuditService::record('DELIVERY_UPDATED', 'DeliveryOrder', $id, 'FAILED', "Gagal complete delivery: {$errMsg}");
+            return back()->with('error', 'Gagal menyelesaikan pengiriman: ' . $errMsg);
         }
+
+        AdminAuditService::record('DELIVERY_UPDATED', 'DeliveryOrder', $id, 'SUCCESS', 'Pengiriman ditandai COMPLETED oleh Admin.');
 
         return back()->with('success', 'Pengiriman berhasil diselesaikan (COMPLETED).');
     }
@@ -192,9 +118,55 @@ class DeliveryController extends Controller
         $res = $this->api->cancelDelivery($id, $reason, $token);
 
         if (!($res['success'] ?? false)) {
-            return back()->with('error', 'Gagal membatalkan pengiriman: ' . ($res['error']['message'] ?? 'Operasi ditolak backend.'));
+            $errMsg = $res['error']['message'] ?? 'Operasi ditolak backend.';
+            AdminAuditService::record('ADMIN_OVERRIDE', 'DeliveryOrder', $id, 'FAILED', "Gagal pembatalan: {$errMsg}");
+            return back()->with('error', 'Gagal membatalkan pengiriman: ' . $errMsg);
         }
 
+        AdminAuditService::record('ADMIN_OVERRIDE', 'DeliveryOrder', $id, 'SUCCESS', "Pengiriman dibatalkan. Alasan: {$reason}");
+
         return back()->with('success', 'Pengiriman berhasil dibatalkan.');
+    }
+
+    /**
+     * Controlled Emergency Override for stuck/problematic deliveries
+     */
+    public function override(string $id, Request $request)
+    {
+        $validated = $request->validate([
+            'overrideAction' => 'required|in:FORCE_COMPLETE,EMERGENCY_FAIL,EMERGENCY_CANCEL',
+            'reason' => 'required|string|min:5|max:500',
+        ]);
+
+        $token = session('armada_access_token');
+        $reason = trim($validated['reason']);
+
+        $res = match ($validated['overrideAction']) {
+            'FORCE_COMPLETE' => $this->api->completeDelivery($id, $token),
+            'EMERGENCY_FAIL' => $this->api->failDelivery($id, $reason, $token),
+            'EMERGENCY_CANCEL' => $this->api->cancelDelivery($id, $reason, $token),
+        };
+
+        if (!($res['success'] ?? false)) {
+            $errMsg = $res['error']['message'] ?? 'Operasi ditolak backend.';
+            AdminAuditService::record(
+                'ADMIN_OVERRIDE',
+                'DeliveryOrder',
+                $id,
+                'FAILED',
+                "Override [{$validated['overrideAction']}] ditolak backend: {$errMsg}. Alasan: {$reason}"
+            );
+            return back()->with('error', 'Override gagal: ' . $errMsg);
+        }
+
+        AdminAuditService::record(
+            'ADMIN_OVERRIDE',
+            'DeliveryOrder',
+            $id,
+            'SUCCESS',
+            "Controlled Emergency Override [{$validated['overrideAction']}] berhasil. Alasan: {$reason}"
+        );
+
+        return back()->with('success', "Controlled Emergency Override ({$validated['overrideAction']}) berhasil diterapkan dan dicatat di Audit Log.");
     }
 }

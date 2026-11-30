@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Exception;
@@ -10,6 +11,7 @@ class ArmadaApiClient
 {
     protected string $baseUrl;
     protected int $timeout;
+    protected array $tokenReplacements = [];
 
     public function __construct()
     {
@@ -37,10 +39,15 @@ class ArmadaApiClient
     }
 
     /**
-     * Perform HTTP request and wrap response
+     * Perform HTTP request and wrap response, transparently refreshing expired
+     * JWT access tokens when a refresh token is present in session.
      */
-    protected function send(string $method, string $path, array $data = [], ?string $token = null): array
+    protected function send(string $method, string $path, array $data = [], ?string $token = null, bool $allowRefresh = true): array
     {
+        if ($token !== null && isset($this->tokenReplacements[$token])) {
+            $token = $this->tokenReplacements[$token];
+        }
+
         $url = $this->baseUrl . '/' . ltrim($path, '/');
 
         try {
@@ -55,6 +62,18 @@ class ArmadaApiClient
                 default => throw new Exception("Unsupported HTTP method: $method"),
             };
 
+            if (
+                $response->status() === 401
+                && $allowRefresh
+                && $token !== null
+                && !in_array(ltrim($path, '/'), ['auth/login', 'auth/refresh', 'auth/logout'], true)
+            ) {
+                $newToken = $this->attemptSessionTokenRefresh($token);
+                if ($newToken !== null) {
+                    return $this->send($method, $path, $data, $newToken, false);
+                }
+            }
+
             $json = $response->json();
 
             if ($response->successful()) {
@@ -65,6 +84,12 @@ class ArmadaApiClient
                     'raw' => $json,
                     'requestId' => $json['requestId'] ?? null,
                 ];
+            }
+
+            if ($response->status() === 401 && $token !== null && !in_array(ltrim($path, '/'), ['auth/login', 'auth/refresh'], true)) {
+                if (function_exists('session') && session()->isStarted() && session('armada_access_token') === $token) {
+                    session(['armada_session_expired' => true]);
+                }
             }
 
             $rawMessage = $json['error']['message'] ?? $json['message'] ?? $response->body();
@@ -261,7 +286,105 @@ class ArmadaApiClient
         return $this->send('POST', 'auth/login', [
             'username' => $username,
             'password' => $password,
+        ], null, false);
+    }
+
+    public function refreshToken(string $refreshToken): array
+    {
+        return $this->send('POST', 'auth/refresh', [
+            'refreshToken' => $refreshToken,
+        ], null, false);
+    }
+
+    /**
+     * Attempt to rotate session tokens when an access token expires,
+     * serialized with a lock so concurrent requests never trigger refresh-token reuse detection.
+     */
+    public function attemptSessionTokenRefresh(?string $expiredToken = null): ?string
+    {
+        if (!function_exists('session') || !session()->isStarted()) {
+            return null;
+        }
+
+        $refreshToken = session('armada_refresh_token');
+        if (!$refreshToken) {
+            return null;
+        }
+
+        $hash = sha1($refreshToken);
+        $cacheKey = 'armada_refreshed_' . $hash;
+
+        // If another concurrent request already rotated this refresh token seconds ago, reuse it
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached) && !empty($cached['accessToken'])) {
+            $this->storeRefreshedSession($cached, $expiredToken);
+            return $cached['accessToken'];
+        }
+
+        $lock = Cache::lock('armada_refresh_lock_' . $hash, 10);
+
+        try {
+            return $lock->block(5, function () use ($refreshToken, $cacheKey, $expiredToken) {
+                $cachedAfterWait = Cache::get($cacheKey);
+                if (is_array($cachedAfterWait) && !empty($cachedAfterWait['accessToken'])) {
+                    $this->storeRefreshedSession($cachedAfterWait, $expiredToken);
+                    return $cachedAfterWait['accessToken'];
+                }
+
+                $res = $this->refreshToken($refreshToken);
+                if (!($res['success'] ?? false) || empty($res['data']['accessToken'])) {
+                    session([
+                        'armada_session_expired' => true,
+                        'armada_session_expired_reason' => $res['error']['message'] ?? null,
+                    ]);
+                    return null;
+                }
+
+                $payload = [
+                    'accessToken' => $res['data']['accessToken'],
+                    'refreshToken' => $res['data']['refreshToken'] ?? $refreshToken,
+                    'expiresIn' => (int) ($res['data']['expiresIn'] ?? 900),
+                ];
+
+                Cache::put($cacheKey, $payload, 20);
+                $this->storeRefreshedSession($payload, $expiredToken);
+
+                return $payload['accessToken'];
+            });
+        } catch (\Throwable $e) {
+            // Fallback without lock if cache store cannot lock
+            $res = $this->refreshToken($refreshToken);
+            if (!($res['success'] ?? false) || empty($res['data']['accessToken'])) {
+                session([
+                    'armada_session_expired' => true,
+                    'armada_session_expired_reason' => $res['error']['message'] ?? null,
+                ]);
+                return null;
+            }
+            $payload = [
+                'accessToken' => $res['data']['accessToken'],
+                'refreshToken' => $res['data']['refreshToken'] ?? $refreshToken,
+                'expiresIn' => (int) ($res['data']['expiresIn'] ?? 900),
+            ];
+            $this->storeRefreshedSession($payload, $expiredToken);
+            return $payload['accessToken'];
+        }
+    }
+
+    private function storeRefreshedSession(array $payload, ?string $expiredToken = null): void
+    {
+        $expiresIn = (int) ($payload['expiresIn'] ?? 900);
+
+        session([
+            'armada_access_token' => $payload['accessToken'],
+            'armada_refresh_token' => $payload['refreshToken'],
+            'armada_token_expires_at' => now()->addSeconds(max(60, $expiresIn - 30))->timestamp,
+            'armada_session_expired' => false,
         ]);
+
+        if ($expiredToken) {
+            $this->tokenReplacements[$expiredToken] = $payload['accessToken'];
+        }
     }
 
     public function logout(string $token): array

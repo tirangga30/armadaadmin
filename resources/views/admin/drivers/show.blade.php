@@ -43,43 +43,61 @@
                     <span class="card-subtitle">Delivery Aktif</span>
                     <span class="mono-muted" style="font-size: 11px;">{{ $driver['currentDeliveryId'] ?? '-' }}</span>
                 </div>
+                <div style="display: flex; justify-content: space-between; gap: 8px;">
+                    <span class="card-subtitle">Koordinat Terakhir</span>
+                    <span class="mono-muted" style="font-size: 11px;">
+                        @if(!empty($driver['location']) && isset($driver['location']['latitude'], $driver['location']['longitude']))
+                            <a href="https://maps.google.com/?q={{ $driver['location']['latitude'] }},{{ $driver['location']['longitude'] }}" target="_blank" rel="noopener">
+                                {{ $driver['location']['latitude'] }}, {{ $driver['location']['longitude'] }}
+                            </a>
+                        @else
+                            Belum ada GPS
+                        @endif
+                    </span>
+                </div>
             </div>
         </div>
     </div>
 
     <div class="data-card">
         <div class="card-header-bar">
-            <h3 class="card-title">Riwayat Titik Geospasial</h3>
+            <h3 class="card-title">Riwayat Titik Lokasi GPS</h3>
             <span class="card-subtitle">{{ count($history) }} titik rekaman</span>
         </div>
 
-        <div id="driver-history-map" class="fleet-map-container" style="height: 340px;"></div>
-
-        <div class="table-responsive" style="max-height: 220px; overflow-y: auto;">
+        <div class="table-responsive">
             <table class="armada-table">
                 <thead>
                     <tr>
-                        <th>Waktu Rekam</th>
+                        <th>Waktu Rekam (WIB)</th>
                         <th>Latitude</th>
                         <th>Longitude</th>
                         <th>Akurasi</th>
                         <th>Kecepatan</th>
+                        <th>Tautan</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($history as $h)
                     <tr>
                         <td class="mono-muted" style="font-size: 12px;">
-                            {{ !empty($h['recordedAt']) ? \Carbon\Carbon::parse($h['recordedAt'])->setTimezone('Asia/Jakarta')->format('d M H:i:s') : '-' }}
+                            {{ !empty($h['recordedAt']) ? \Carbon\Carbon::parse($h['recordedAt'])->setTimezone('Asia/Jakarta')->format('d M Y H:i:s') : '-' }}
                         </td>
                         <td class="mono-muted">{{ $h['latitude'] ?? '-' }}</td>
                         <td class="mono-muted">{{ $h['longitude'] ?? '-' }}</td>
                         <td class="mono-muted">{{ isset($h['accuracyM']) ? $h['accuracyM'] . ' m' : '-' }}</td>
                         <td>{{ $h['speedMps'] ?? ($h['speed'] ?? '0') }} m/s</td>
+                        <td>
+                            @if(isset($h['latitude'], $h['longitude']))
+                                <a href="https://maps.google.com/?q={{ $h['latitude'] }},{{ $h['longitude'] }}" target="_blank" rel="noopener">Buka Peta</a>
+                            @else
+                                -
+                            @endif
+                        </td>
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="5" class="empty-cell">Belum ada riwayat koordinat GPS dari backend.</td>
+                        <td colspan="6" class="empty-cell">Belum ada riwayat koordinat GPS.</td>
                     </tr>
                     @endforelse
                 </tbody>
@@ -88,54 +106,3 @@
     </div>
 </div>
 @endsection
-
-@push('scripts')
-<script>
-    document.addEventListener("DOMContentLoaded", function () {
-        var currentLoc = @json($driver['location'] ?? null);
-        var historyPoints = @json($history);
-
-        var defaultLat = -6.2088;
-        var defaultLng = 106.8456;
-        var hasPoint = false;
-
-        if (currentLoc && currentLoc.latitude != null && currentLoc.longitude != null) {
-            defaultLat = parseFloat(currentLoc.latitude);
-            defaultLng = parseFloat(currentLoc.longitude);
-            hasPoint = true;
-        } else if (historyPoints.length > 0 && historyPoints[0].latitude != null && historyPoints[0].longitude != null) {
-            defaultLat = parseFloat(historyPoints[0].latitude);
-            defaultLng = parseFloat(historyPoints[0].longitude);
-            hasPoint = true;
-        }
-
-        var map = L.map('driver-history-map', {
-            zoomControl: true,
-            attributionControl: false
-        }).setView([defaultLat, defaultLng], hasPoint ? 14 : 11);
-
-        window.ArmadaTheme.attachTileLayer(map);
-
-        var coords = [];
-        historyPoints.forEach(function (pt) {
-            if (pt.latitude != null && pt.longitude != null) {
-                var lat = parseFloat(pt.latitude);
-                var lng = parseFloat(pt.longitude);
-                if (!isNaN(lat) && !isNaN(lng)) {
-                    coords.push([lat, lng]);
-                }
-            }
-        });
-
-        if (coords.length > 1) {
-            var line = L.polyline(coords, { color: '#2563eb', weight: 3 }).addTo(map);
-            map.fitBounds(line.getBounds(), { padding: [25, 25], maxZoom: 15 });
-        }
-
-        if (hasPoint) {
-            var marker = L.marker([defaultLat, defaultLng]).addTo(map);
-            marker.bindPopup('<strong>{{ $driver["driverName"] ?? "Driver" }}</strong><br>' + defaultLat.toFixed(5) + ', ' + defaultLng.toFixed(5)).openPopup();
-        }
-    });
-</script>
-@endpush

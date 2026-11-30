@@ -1,12 +1,105 @@
 @extends('layouts.admin')
 
-@section('title', 'Manajemen Pengguna & Hak Akses')
-@section('page_title', 'Manajemen Akun Pengguna & RBAC')
+@section('title', 'Manajemen Pengguna, Akun & Sesi')
+@section('page_title', 'Manajemen Pengguna, Siklus Hidup Akun & Sesi Perangkat')
 
 @section('content')
 <div class="toolbar-row">
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <a href="{{ route('admin.users.index', ['tab' => 'accounts']) }}"
+           class="btn btn-sm {{ $activeTab !== 'sessions' ? 'btn-primary' : 'btn-secondary' }}">
+            Daftar Akun ({{ $totalCount }})
+        </a>
+        <a href="{{ route('admin.users.index', ['tab' => 'sessions']) }}"
+           class="btn btn-sm {{ $activeTab === 'sessions' ? 'btn-primary' : 'btn-secondary' }}">
+            Sesi &amp; Perangkat ({{ $activeSessionCount }} Aktif)
+        </a>
+    </div>
+
+    <button type="button" class="btn btn-primary btn-sm" onclick="openCreateUserModal()">Daftarkan Akun Baru</button>
+</div>
+
+@if($activeTab === 'sessions')
+<div class="data-card">
+    <div class="card-header-bar">
+        <h3 class="card-title">Daftar Sesi Login &amp; Perangkat Terhubung</h3>
+        <span class="card-subtitle">Cabut sesi jika perangkat Owner, Driver, atau Admin hilang atau terkompromi</span>
+    </div>
+
+    <div class="table-responsive">
+        <table class="armada-table">
+            <thead>
+                <tr>
+                    <th>Pengguna &amp; Role</th>
+                    <th>Platform / Perangkat</th>
+                    <th>IP / Sumber</th>
+                    <th>Aktivitas Terakhir</th>
+                    <th>Status Sesi</th>
+                    <th style="text-align: right;">Aksi Keamanan</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($sessions as $sess)
+                @php
+                    $isActive = ($sess['status'] ?? '') === 'ACTIVE';
+                @endphp
+                <tr>
+                    <td>
+                        <div style="font-weight: 600; color: var(--text-primary);">
+                            {{ $sess['username'] ?? '-' }}
+                            @if(!empty($sess['isCurrent']))
+                                <span class="badge badge-info">Sesi Ini</span>
+                            @endif
+                        </div>
+                        <div class="mono-muted" style="font-size: 11px;">{{ $sess['role'] ?? '-' }} &middot; {{ substr((string) ($sess['userId'] ?? '-'), 0, 12) }}</div>
+                    </td>
+                    <td>
+                        <div style="font-weight: 600;">{{ $sess['platform'] ?? 'Web' }}</div>
+                        <div class="card-subtitle" style="max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                            {{ $sess['deviceLabel'] ?? '-' }}
+                        </div>
+                    </td>
+                    <td class="mono-muted" style="font-size: 12px;">{{ $sess['ipAddress'] ?? '-' }}</td>
+                    <td class="mono-muted" style="font-size: 12px;">
+                        {{ !empty($sess['lastActiveAt']) ? \Carbon\Carbon::parse($sess['lastActiveAt'])->setTimezone('Asia/Jakarta')->format('d M Y H:i') . ' WIB' : '-' }}
+                    </td>
+                    <td>
+                        @if($isActive)
+                            <span class="badge badge-success">ACTIVE</span>
+                        @else
+                            <span class="badge badge-danger">REVOKED</span>
+                            @if(!empty($sess['revokedReason']))
+                                <div class="card-subtitle" style="font-size: 11px; margin-top: 2px;">{{ $sess['revokedReason'] }}</div>
+                            @endif
+                        @endif
+                    </td>
+                    <td style="text-align: right;">
+                        @if($isActive)
+                            <button type="button"
+                                    class="btn btn-danger btn-sm"
+                                    data-session-id="{{ $sess['id'] }}"
+                                    data-username="{{ $sess['username'] ?? '-' }}"
+                                    onclick="openRevokeModal(this.dataset.sessionId, this.dataset.username)">
+                                Cabut Sesi
+                            </button>
+                        @else
+                            <span class="card-subtitle">Sudah Dicabut</span>
+                        @endif
+                    </td>
+                </tr>
+                @empty
+                <tr>
+                    <td colspan="6" class="empty-cell">Belum ada data sesi atau perangkat terhubung.</td>
+                </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+@else
+<div class="toolbar-row">
     <form action="{{ route('admin.users.index') }}" method="GET" class="filter-form">
-        <input type="text" name="search" class="form-control" style="width: 220px;" placeholder="Cari nama, kode, telepon..." value="{{ $search }}">
+        <input type="text" name="search" class="form-control" style="width: 220px;" placeholder="Cari nama, kode, pembuat..." value="{{ $search }}">
 
         <select name="role" class="form-control" style="width: 140px;">
             <option value="ALL" {{ $roleFilter === 'ALL' ? 'selected' : '' }}>Semua Role</option>
@@ -15,10 +108,10 @@
             <option value="DRIVER" {{ $roleFilter === 'DRIVER' ? 'selected' : '' }}>DRIVER</option>
         </select>
 
-        <select name="status" class="form-control" style="width: 150px;">
+        <select name="status" class="form-control" style="width: 170px;">
             <option value="ALL" {{ $statusFilter === 'ALL' ? 'selected' : '' }}>Semua Status</option>
+            <option value="PENDING_ACTIVATION" {{ $statusFilter === 'PENDING_ACTIVATION' ? 'selected' : '' }}>PENDING_ACTIVATION</option>
             <option value="ACTIVE" {{ $statusFilter === 'ACTIVE' ? 'selected' : '' }}>ACTIVE</option>
-            <option value="PENDING_ACTIVATION" {{ $statusFilter === 'PENDING_ACTIVATION' ? 'selected' : '' }}>PENDING</option>
             <option value="SUSPENDED" {{ $statusFilter === 'SUSPENDED' ? 'selected' : '' }}>SUSPENDED</option>
             <option value="DISABLED" {{ $statusFilter === 'DISABLED' ? 'selected' : '' }}>DISABLED</option>
         </select>
@@ -29,13 +122,13 @@
         @endif
     </form>
 
-    <button type="button" class="btn btn-primary btn-sm" onclick="openCreateUserModal()">Tambah Pengguna</button>
+    <span class="card-subtitle">Akun administrator utama sistem</span>
 </div>
 
 <div class="data-card">
     <div class="card-header-bar">
-        <h3 class="card-title">Daftar Pengguna Sistem ({{ count($users) }})</h3>
-        <span class="card-subtitle">Total terdeteksi: {{ $totalCount }} akun dari sesi &amp; data backend</span>
+        <h3 class="card-title">Daftar Akun Pengguna &amp; Audit Pembuat ({{ count($users) }})</h3>
+        <span class="card-subtitle">Setiap registrasi akun mencatat identitas admin pembuatnya</span>
     </div>
 
     <div class="table-responsive">
@@ -46,8 +139,8 @@
                     <th>Email / Kode</th>
                     <th>Telepon</th>
                     <th>Role</th>
-                    <th>Status</th>
-                    <th>Sumber / Tanggal</th>
+                    <th>Status Akun</th>
+                    <th>Identitas Pembuat (Audit)</th>
                     <th style="text-align: right;">Aksi</th>
                 </tr>
             </thead>
@@ -61,7 +154,7 @@
                 <tr>
                     <td>
                         <div style="font-weight: 600; color: var(--text-primary);">{{ $u['username'] ?? '-' }}</div>
-                        <div class="mono-muted" style="font-size: 11px;">{{ substr($uId, 0, 12) }}...</div>
+                        <div class="mono-muted" style="font-size: 11px;">{{ substr($uId, 0, 12) }}</div>
                     </td>
                     <td>{{ $u['email'] ?? '-' }}</td>
                     <td class="mono-muted" style="font-size: 12px;">{{ $u['phone'] ?? '-' }}</td>
@@ -78,7 +171,7 @@
                         @if($status === 'ACTIVE')
                             <span class="badge badge-success">ACTIVE</span>
                         @elseif($status === 'PENDING_ACTIVATION')
-                            <span class="badge badge-warning">PENDING</span>
+                            <span class="badge badge-warning">PENDING_ACTIVATION</span>
                         @elseif($status === 'SUSPENDED')
                             <span class="badge badge-danger">SUSPENDED</span>
                         @else
@@ -86,13 +179,13 @@
                         @endif
                     </td>
                     <td style="font-size: 12px;">
-                        <div class="card-subtitle">{{ $u['source'] ?? 'Backend' }}</div>
+                        <div style="font-weight: 600; color: var(--text-primary);">{{ $u['createdBy'] ?? 'System' }}</div>
                         @if(!empty($u['createdAt']))
-                            <div class="mono-muted" style="font-size: 11px;">{{ \Carbon\Carbon::parse($u['createdAt'])->format('d M Y') }}</div>
+                            <div class="mono-muted" style="font-size: 11px;">{{ \Carbon\Carbon::parse($u['createdAt'])->setTimezone('Asia/Jakarta')->format('d M Y H:i') }}</div>
                         @endif
                     </td>
                     <td style="text-align: right;">
-                        <div style="display: inline-flex; gap: 6px;">
+                        <div style="display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
                             <button type="button"
                                     class="btn btn-secondary btn-sm"
                                     data-id="{{ $uId }}"
@@ -116,6 +209,12 @@
                                     onclick="openPasswordModal(this.dataset.id, this.dataset.username)">
                                 Reset Sandi
                             </button>
+                            <form action="{{ route('admin.users.revokeAll', $uId) }}" method="POST" style="display: inline;">
+                                @csrf
+                                <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Cabut seluruh sesi login untuk akun ini?')">
+                                    Force Logout
+                                </button>
+                            </form>
                         </div>
                     </td>
                 </tr>
@@ -128,13 +227,14 @@
         </table>
     </div>
 </div>
+@endif
 
 <div id="create-user-modal" class="modal-overlay">
     <div class="modal-container">
         <form method="POST" action="{{ route('admin.users.store') }}">
             @csrf
             <div class="modal-header">
-                <h3>Daftarkan Pengguna Baru</h3>
+                <h3>Daftarkan Akun Baru (Owner / Driver / Admin)</h3>
                 <button type="button" class="modal-close-btn" onclick="closeCreateUserModal()">&times;</button>
             </div>
 
@@ -154,18 +254,32 @@
                     <input type="text" name="phone" class="form-control" placeholder="+628123456789">
                 </div>
 
-                <div class="form-group">
-                    <label class="form-label">Role Akses</label>
-                    <select name="role" class="form-control" required>
-                        <option value="DRIVER">DRIVER (Driver Mobile)</option>
-                        <option value="OWNER">OWNER (Owner Mobile)</option>
-                        <option value="ADMIN">ADMIN (Admin Web)</option>
-                    </select>
+                <div class="split-2">
+                    <div class="form-group">
+                        <label class="form-label">Role Akses</label>
+                        <select name="role" class="form-control" required>
+                            <option value="OWNER">OWNER (Owner Mobile)</option>
+                            <option value="DRIVER">DRIVER (Driver Mobile)</option>
+                            <option value="ADMIN">ADMIN (Admin Web)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Status Awal</label>
+                        <select name="initialStatus" class="form-control" required>
+                            <option value="ACTIVE">ACTIVE</option>
+                            <option value="PENDING_ACTIVATION">PENDING_ACTIVATION</option>
+                        </select>
+                    </div>
                 </div>
 
                 <div class="form-group">
                     <label class="form-label">Kata Sandi Awal</label>
                     <input type="password" name="password" class="form-control" placeholder="Minimal 8 karakter" required>
+                </div>
+
+                <div class="card-subtitle">
+                    Identitas admin pembuat (<strong>{{ session('armada_user.username', 'admin') }}</strong>) akan dicatat otomatis di Audit Log.
                 </div>
             </div>
 
@@ -216,7 +330,7 @@
             @csrf
             @method('PATCH')
             <div class="modal-header">
-                <h3>Ubah Status Akun</h3>
+                <h3>Kontrol Siklus Hidup Akun</h3>
                 <button type="button" class="modal-close-btn" onclick="closeStatusModal()">&times;</button>
             </div>
 
@@ -226,19 +340,19 @@
                 </p>
 
                 <div class="form-group">
-                    <label class="form-label">Status Baru</label>
+                    <label class="form-label">Status Akun</label>
                     <select id="status-select" name="status" class="form-control" required>
-                        <option value="ACTIVE">ACTIVE</option>
-                        <option value="PENDING_ACTIVATION">PENDING_ACTIVATION</option>
-                        <option value="SUSPENDED">SUSPENDED</option>
-                        <option value="DISABLED">DISABLED</option>
+                        <option value="PENDING_ACTIVATION">PENDING_ACTIVATION (Menunggu Aktivasi)</option>
+                        <option value="ACTIVE">ACTIVE (Aktif)</option>
+                        <option value="SUSPENDED">SUSPENDED (Ditangguhkan)</option>
+                        <option value="DISABLED">DISABLED (Dinonaktifkan)</option>
                     </select>
                 </div>
             </div>
 
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" onclick="closeStatusModal()">Batal</button>
-                <button type="submit" class="btn btn-primary">Perbarui</button>
+                <button type="submit" class="btn btn-primary">Simpan Status</button>
             </div>
         </form>
     </div>
@@ -267,6 +381,34 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" onclick="closePasswordModal()">Batal</button>
                 <button type="submit" class="btn btn-primary">Reset Sandi</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="revoke-modal" class="modal-overlay">
+    <div class="modal-container">
+        <form id="revoke-form" method="POST" action="">
+            @csrf
+            <div class="modal-header">
+                <h3>Cabut Sesi Perangkat (Force Logout)</h3>
+                <button type="button" class="modal-close-btn" onclick="closeRevokeModal()">&times;</button>
+            </div>
+
+            <div class="modal-body">
+                <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
+                    Cabut sesi aktif untuk pengguna <strong id="revoke-modal-username" style="color: var(--text-primary);"></strong>.
+                </p>
+
+                <div class="form-group">
+                    <label class="form-label">Alasan Pencabutan Sesi</label>
+                    <input type="text" name="reason" class="form-control" value="Perangkat hilang atau terindikasi kompromi" required>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeRevokeModal()">Batal</button>
+                <button type="submit" class="btn btn-danger">Cabut Sesi Sekarang</button>
             </div>
         </form>
     </div>
@@ -300,5 +442,12 @@
         document.getElementById('password-modal').classList.add('active');
     }
     function closePasswordModal() { document.getElementById('password-modal').classList.remove('active'); }
+
+    function openRevokeModal(sessionId, username) {
+        document.getElementById('revoke-form').action = '/admin/users/sessions/' + encodeURIComponent(sessionId) + '/revoke';
+        document.getElementById('revoke-modal-username').textContent = username;
+        document.getElementById('revoke-modal').classList.add('active');
+    }
+    function closeRevokeModal() { document.getElementById('revoke-modal').classList.remove('active'); }
 </script>
 @endpush

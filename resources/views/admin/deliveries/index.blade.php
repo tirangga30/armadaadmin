@@ -1,12 +1,12 @@
 @extends('layouts.admin')
 
-@section('title', 'Manajemen Pengiriman')
-@section('page_title', 'Manajemen Order Distribusi & Pengiriman')
+@section('title', 'Pemantauan & Override Pengiriman')
+@section('page_title', 'Daftar Seluruh Delivery Order (Lintas Owner)')
 
 @section('content')
 <div class="toolbar-row">
     <form action="{{ route('admin.deliveries.index') }}" method="GET" class="filter-form">
-        <input type="text" name="search" class="form-control" style="width: 240px;" placeholder="Cari kode DO, tujuan, driver, plat..." value="{{ $search }}">
+        <input type="text" name="search" class="form-control" style="width: 240px;" placeholder="Cari kode DO, owner, driver, tujuan..." value="{{ $search }}">
 
         <select name="status" class="form-control" style="width: 170px;">
             <option value="ALL" {{ $statusFilter === 'ALL' ? 'selected' : '' }}>Semua Status</option>
@@ -21,26 +21,25 @@
         @endif
     </form>
 
-    <a href="{{ route('admin.deliveries.create') }}" class="btn btn-primary btn-sm">Buat Order Baru</a>
+    <span class="card-subtitle">Pembuatan order dikelola melalui Owner Mobile; Admin memantau &amp; melakukan override</span>
 </div>
 
 <div class="data-card">
     <div class="card-header-bar">
-        <h3 class="card-title">Daftar Surat Jalan &amp; Distribusi ({{ count($deliveries) }})</h3>
-        <span class="card-subtitle">Total Backend: {{ $totalCount }} order</span>
+        <h3 class="card-title">Monitoring Delivery Order Lintas Owner ({{ count($deliveries) }})</h3>
+        <span class="card-subtitle">Total: {{ $totalCount }} order</span>
     </div>
 
     <div class="table-responsive">
         <table class="armada-table">
             <thead>
                 <tr>
-                    <th>Kode Delivery</th>
-                    <th>Tujuan (Stops)</th>
-                    <th>Driver &amp; Kendaraan</th>
-                    <th>Barang</th>
-                    <th>Mode Rute</th>
-                    <th>Status</th>
-                    <th>Aksi</th>
+                    <th>Kode Delivery &amp; Pembuat</th>
+                    <th>Tujuan &amp; Rute</th>
+                    <th>Driver &amp; Armada</th>
+                    <th>Muatan</th>
+                    <th>Status Real-Time</th>
+                    <th style="text-align: right;">Aksi</th>
                 </tr>
             </thead>
             <tbody>
@@ -62,16 +61,18 @@
                     <td>
                         <div class="mono-accent">{{ $del['deliveryCode'] ?? '-' }}</div>
                         <div class="mono-muted" style="font-size: 11px;">
-                            {{ !empty($del['createdAt']) ? \Carbon\Carbon::parse($del['createdAt'])->setTimezone('Asia/Jakarta')->format('d M Y H:i') : '-' }}
+                            Owner: {{ !empty($del['createdBy']) ? substr((string) $del['createdBy'], 0, 8) : '-' }}
+                            &middot; {{ !empty($del['createdAt']) ? \Carbon\Carbon::parse($del['createdAt'])->setTimezone('Asia/Jakarta')->format('d M H:i') : '-' }}
                         </div>
                     </td>
                     <td style="font-size: 12px;">
                         @if(!empty($stops))
                             <div style="font-weight: 600; color: var(--text-primary);">{{ $stops[0]['destinationName'] ?? '-' }}</div>
-                            <div class="card-subtitle">{{ $stops[0]['address'] ?? '' }} @if(count($stops) > 1) (+{{ count($stops) - 1 }} titik lain) @endif</div>
+                            <div class="card-subtitle">{{ $stops[0]['address'] ?? '' }} @if(count($stops) > 1) (+{{ count($stops) - 1 }} stop) @endif</div>
                         @else
                             <span class="card-subtitle">-</span>
                         @endif
+                        <div style="margin-top: 4px;"><span class="badge badge-neutral">{{ $del['routeMode'] ?? 'MANUAL' }}</span></div>
                     </td>
                     <td>
                         <div style="font-weight: 600; color: var(--text-primary);">{{ $del['driver']['displayName'] ?? 'Belum Ditugaskan' }}</div>
@@ -81,26 +82,17 @@
                         <div>{{ count($items) }} jenis ({{ $totalQty }} unit)</div>
                     </td>
                     <td>
-                        <span class="badge badge-neutral">{{ $del['routeMode'] ?? 'MANUAL' }}</span>
-                    </td>
-                    <td>
                         <span class="badge {{ $badge }}">{{ $status }}</span>
                     </td>
-                    <td>
-                        <div style="display: flex; gap: 6px;">
-                            <a href="{{ route('admin.deliveries.show', $del['id']) }}" class="btn btn-secondary btn-sm">Detail</a>
-                            @if(!in_array($status, ['COMPLETED', 'FAILED', 'CANCELLED']))
-                                <form action="{{ route('admin.deliveries.complete', $del['id']) }}" method="POST" style="display: inline;">
-                                    @csrf
-                                    <button type="submit" class="btn btn-primary btn-sm" onclick="return confirm('Tandai pengiriman ini selesai?')">Selesai</button>
-                                </form>
-                            @endif
+                    <td style="text-align: right;">
+                        <div style="display: inline-flex; gap: 6px;">
+                            <a href="{{ route('admin.deliveries.show', $del['id']) }}" class="btn btn-secondary btn-sm">Detail / POD / Override</a>
                         </div>
                     </td>
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="7" class="empty-cell">Tidak ada order pengiriman yang cocok dengan filter.</td>
+                    <td colspan="6" class="empty-cell">Tidak ada order pengiriman yang cocok dengan filter.</td>
                 </tr>
                 @endforelse
             </tbody>

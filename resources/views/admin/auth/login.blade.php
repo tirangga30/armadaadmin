@@ -33,13 +33,25 @@
         }
 
         .login-card {
+            position: relative;
+            overflow: hidden;
             background-color: var(--bg-surface);
             border: 1px solid var(--border-subtle);
-            border-radius: 10px;
+            border-radius: 12px;
             width: 100%;
-            max-width: 400px;
+            max-width: 370px;
             box-shadow: var(--shadow-md);
-            padding: 28px;
+            padding: 24px;
+        }
+
+        .login-card::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background-color: var(--brand-primary);
         }
 
         .login-top-bar {
@@ -106,9 +118,6 @@
                 <div class="brand-logo-mark">PA</div>
                 <span style="font-size: 13px; font-weight: 700; color: var(--text-primary);">ARMADA DISTRIBUTION</span>
             </div>
-            <button type="button" id="login-theme-btn" class="theme-toggle-btn" onclick="toggleLoginTheme()">
-                Mode Gelap
-            </button>
         </div>
 
         <h1 class="login-title">Masuk Panel Admin</h1>
@@ -164,7 +173,7 @@
         </form>
 
         <div class="login-footer">
-            <span>API: <code>{{ config('armada.api_base_url') }}</code></span>
+            <span>Puri Abadi Admin Portal</span>
             @if(!empty($defaultUsername))
                 <button type="button" onclick="fillTestCredentials()" style="background: none; border: none; color: var(--text-link); font-size: 11px; font-weight: 600; cursor: pointer;">
                     Isi Akun Demo
@@ -174,19 +183,6 @@
     </div>
 
     <script>
-        function syncLoginThemeBtn() {
-            var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-            var btn = document.getElementById('login-theme-btn');
-            if (btn) btn.textContent = isDark ? 'Mode Cerah' : 'Mode Gelap';
-        }
-
-        function toggleLoginTheme() {
-            var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-            document.documentElement.setAttribute('data-theme', next);
-            try { localStorage.setItem('armada_theme', next); } catch (e) {}
-            syncLoginThemeBtn();
-        }
-
         function fillTestCredentials() {
             document.getElementById('username').value = @json($defaultUsername);
             document.getElementById('password').value = @json($defaultPassword);
@@ -203,8 +199,6 @@
                 btn.textContent = 'Tampilkan';
             }
         }
-
-        syncLoginThemeBtn();
     </script>
 </body>
 </html>

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -34,6 +35,32 @@ class AdminPortalTest extends TestCase
      */
     public function test_admin_authentication_flow(): void
     {
+        Http::fake([
+            '*/v1/auth/login' => Http::response([
+                'success' => true,
+                'data' => [
+                    'accessToken' => 'fake-access-token',
+                    'refreshToken' => 'fake-refresh-token',
+                    'expiresIn' => 900,
+                    'user' => [
+                        'id' => 'admin-1',
+                        'username' => 'admin',
+                        'role' => 'ADMIN',
+                        'driverId' => null,
+                    ],
+                ],
+            ], 200),
+            '*/v1/users/me' => Http::response([
+                'success' => true,
+                'data' => [
+                    'id' => 'admin-1',
+                    'username' => 'admin',
+                    'role' => 'ADMIN',
+                    'permissions' => ['user:manage'],
+                ],
+            ], 200),
+        ]);
+
         $response = $this->post('/admin/login', [
             'username' => 'admin',
             'password' => 'AdminPass123!',
@@ -49,37 +76,24 @@ class AdminPortalTest extends TestCase
      */
     public function test_authenticated_admin_can_view_dashboard(): void
     {
-        // First login
-        $this->post('/admin/login', [
-            'username' => 'admin',
-            'password' => 'AdminPass123!',
+        Http::fake([
+            '*/v1/deliveries' => Http::response(['success' => true, 'data' => []], 200),
+            '*/v1/fleet/locations' => Http::response(['success' => true, 'data' => ['drivers' => []]], 200),
+            '*/v1/emergencies' => Http::response(['success' => true, 'data' => ['emergencies' => []]], 200),
+            '*/v1/conflicts' => Http::response(['success' => true, 'data' => ['conflicts' => []]], 200),
         ]);
 
-        $response = $this->get('/admin/dashboard');
+        $response = $this->withSession([
+            'armada_access_token' => 'fake-admin-token',
+            'armada_user' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN'],
+        ])->get('/admin/dashboard');
 
         $response->assertStatus(200);
         $response->assertSee('Dashboard Operasional Distribusi');
-        $response->assertSee('Status Sub-Sistem Backend');
-    }
-
-    /**
-     * Test live fleet locations API
-     */
-    public function test_fleet_locations_api(): void
-    {
-        $this->post('/admin/login', [
-            'username' => 'admin',
-            'password' => 'AdminPass123!',
-        ]);
-
-        $response = $this->get('/admin/fleet/locations-api');
-
-        $response->assertStatus(200);
-        $response->assertJsonStructure([
-            'success',
-            'drivers',
-            'count',
-        ]);
+        $response->assertSee('Ringkasan Operasional');
+        $response->assertSee('Kesiapan Armada');
+        $response->assertDontSee('cartocdn');
+        $response->assertDontSee('leaflet');
     }
 
     /**
@@ -87,12 +101,16 @@ class AdminPortalTest extends TestCase
      */
     public function test_emergencies_page_is_accessible(): void
     {
-        $this->post('/admin/login', [
-            'username' => 'admin',
-            'password' => 'AdminPass123!',
+        Http::fake([
+            '*/v1/emergencies' => Http::response(['success' => true, 'data' => ['emergencies' => []]], 200),
+            '*/v1/fleet/locations' => Http::response(['success' => true, 'data' => ['drivers' => []]], 200),
+            '*/v1/deliveries' => Http::response(['success' => true, 'data' => []], 200),
         ]);
 
-        $response = $this->get('/admin/emergencies');
+        $response = $this->withSession([
+            'armada_access_token' => 'fake-admin-token',
+            'armada_user' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN'],
+        ])->get('/admin/emergencies');
 
         $response->assertStatus(200);
         $response->assertSee('Pusat Manajemen Insiden Darurat');
@@ -103,12 +121,10 @@ class AdminPortalTest extends TestCase
      */
     public function test_system_monitoring_page_is_accessible(): void
     {
-        $this->post('/admin/login', [
-            'username' => 'admin',
-            'password' => 'AdminPass123!',
-        ]);
-
-        $response = $this->get('/admin/monitoring');
+        $response = $this->withSession([
+            'armada_access_token' => 'fake-admin-token',
+            'armada_user' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN'],
+        ])->get('/admin/monitoring');
 
         $response->assertStatus(200);
         $response->assertSee('Pemantauan Infrastruktur & Sub-Sistem Backend');
@@ -127,6 +143,7 @@ class AdminPortalTest extends TestCase
                 ],
                 'error' => null,
             ], 200),
+            '*/v1/deliveries' => Http::response(['success' => true, 'data' => []], 200),
         ]);
 
         $response = $this->withSession([
@@ -166,6 +183,7 @@ class AdminPortalTest extends TestCase
                 ],
                 'error' => null,
             ], 200),
+            '*/v1/deliveries' => Http::response(['success' => true, 'data' => []], 200),
         ]);
 
         $response = $this->withSession([
@@ -283,15 +301,166 @@ class AdminPortalTest extends TestCase
             ->assertSee('Budi Santoso')
             ->assertDontSee('owner-id-1');
 
-        $this->withSession($session)->get('/admin/communication')
+        $this->withSession($session)->get('/admin/audit-logs')
             ->assertStatus(200)
-            ->assertSee('Belum ada percakapan aktif pada backend.')
-            ->assertDontSee('tol lingkar luar Cakung');
+            ->assertSee('DELIVERY_UPDATED')
+            ->assertDontSee('aud-101');
+
+        // Ensure non-Admin (Owner/Driver mobile) routes are removed from Admin Web
+        $this->withSession($session)->get('/admin/fleet')->assertStatus(404);
+        $this->withSession($session)->get('/admin/communication')->assertStatus(404);
+        $this->withSession($session)->get('/admin/deliveries/create')->assertStatus(404);
+    }
+
+    /**
+     * Test user lifecycle creation, creator identity audit, and session revocation
+     */
+    public function test_user_lifecycle_creator_audit_and_session_revocation(): void
+    {
+        $this->artisan('migrate');
+
+        Http::fake([
+            '*/v1/auth/register' => Http::response([
+                'success' => true,
+                'data' => [
+                    'user' => [
+                        'id' => 'owner-uuid-99',
+                        'username' => 'owner.puri',
+                        'email' => 'owner@puriabadi.local',
+                        'role' => 'OWNER',
+                        'status' => 'ACTIVE',
+                    ],
+                ],
+            ], 201),
+            '*/v1/users/me' => Http::response(['success' => true, 'data' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN', 'status' => 'ACTIVE']], 200),
+            '*/v1/deliveries' => Http::response(['success' => true, 'data' => []], 200),
+            '*/v1/fleet/locations' => Http::response(['success' => true, 'data' => ['drivers' => [], 'count' => 0]], 200),
+            '*/v1/emergencies' => Http::response(['success' => true, 'data' => ['emergencies' => []]], 200),
+        ]);
+
+        $session = [
+            'armada_access_token' => 'test-token',
+            'armada_user' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN'],
+        ];
+
+        $this->withSession($session)->post('/admin/users', [
+            'username' => 'owner.puri',
+            'email' => 'owner@puriabadi.local',
+            'password' => 'SecretPass123!',
+            'role' => 'OWNER',
+            'initialStatus' => 'ACTIVE',
+        ])->assertRedirect();
+
+        $this->withSession($session)->get('/admin/users')
+            ->assertStatus(200)
+            ->assertSee('owner.puri')
+            ->assertSee('admin (admin-1)');
+
+        $this->withSession($session)->post('/admin/users/sessions/mobile-drv-test1/revoke', [
+            'reason' => 'Perangkat hilang',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('admin_device_sessions', [
+            'id' => 'mobile-drv-test1',
+            'status' => 'REVOKED',
+        ]);
 
         $this->withSession($session)->get('/admin/audit-logs')
             ->assertStatus(200)
-            ->assertSee('DELIVERY_EN_ROUTE')
-            ->assertDontSee('aud-101');
+            ->assertSee('USER_CREATED')
+            ->assertSee('SESSION_REVOKED');
+    }
+
+    /**
+     * Test vehicle CRUD, statuses (AVAILABLE, IN_USE, MAINTENANCE, DECOMMISSIONED), and driver assignment
+     */
+    public function test_vehicle_crud_status_and_driver_assignment(): void
+    {
+        $this->artisan('migrate');
+
+        Http::fake([
+            '*/v1/fleet/locations' => Http::response([
+                'success' => true,
+                'data' => [
+                    'drivers' => [
+                        ['driverId' => 'drv-1', 'driverName' => 'Driver Andi', 'operationalStatus' => 'AVAILABLE'],
+                    ],
+                ],
+            ], 200),
+            '*/v1/deliveries' => Http::response(['success' => true, 'data' => []], 200),
+            '*/v1/emergencies' => Http::response(['success' => true, 'data' => ['emergencies' => []]], 200),
+        ]);
+
+        $session = [
+            'armada_access_token' => 'test-token',
+            'armada_user' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN'],
+        ];
+
+        $this->withSession($session)->post('/admin/vehicles', [
+            'plateNumber' => 'Z 8899 PA',
+            'vehicleType' => 'BOX_CDE',
+            'capacityWeightKg' => 2500,
+            'capacityVolumeM3' => 8.5,
+            'status' => 'AVAILABLE',
+        ])->assertRedirect();
+
+        $vehicle = DB::table('admin_vehicles')->where('plate_number', 'Z 8899 PA')->first();
+        $this->assertNotNull($vehicle);
+
+        $this->withSession($session)->post("/admin/vehicles/{$vehicle->id}/assign", [
+            'driverId' => 'drv-1',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('admin_vehicles', [
+            'id' => $vehicle->id,
+            'status' => 'IN_USE',
+            'assigned_driver_id' => 'drv-1',
+        ]);
+
+        $this->withSession($session)->patch("/admin/vehicles/{$vehicle->id}", [
+            'plateNumber' => 'Z 8899 PA',
+            'vehicleType' => 'BOX_CDE',
+            'capacityWeightKg' => 2500,
+            'capacityVolumeM3' => 8.5,
+            'status' => 'MAINTENANCE',
+        ])->assertRedirect();
+
+        $this->withSession($session)->delete("/admin/vehicles/{$vehicle->id}")->assertRedirect();
+
+        $this->assertDatabaseHas('admin_vehicles', [
+            'id' => $vehicle->id,
+            'status' => 'DECOMMISSIONED',
+        ]);
+    }
+
+    /**
+     * Test controlled emergency override and append-only audit logging
+     */
+    public function test_delivery_controlled_emergency_override_and_audit_log(): void
+    {
+        $this->artisan('migrate');
+
+        Http::fake([
+            '*/v1/deliveries/del-99/cancel' => Http::response(['success' => true, 'data' => ['id' => 'del-99', 'status' => 'CANCELLED']], 200),
+            '*/v1/deliveries' => Http::response(['success' => true, 'data' => []], 200),
+            '*/v1/emergencies' => Http::response(['success' => true, 'data' => ['emergencies' => []]], 200),
+        ]);
+
+        $session = [
+            'armada_access_token' => 'test-token',
+            'armada_user' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN'],
+        ];
+
+        $this->withSession($session)->post('/admin/deliveries/del-99/override', [
+            'overrideAction' => 'EMERGENCY_CANCEL',
+            'reason' => 'Kendaraan mogok di jalan tol sehingga order dialihkan',
+        ])->assertRedirect();
+
+        $this->withSession($session)->get('/admin/audit-logs?category=OVERRIDE_EMG')
+            ->assertStatus(200)
+            ->assertSee('ADMIN_OVERRIDE')
+            ->assertSee('del-99')
+            ->assertSee('SUCCESS');
     }
 
     /**
@@ -299,15 +468,95 @@ class AdminPortalTest extends TestCase
      */
     public function test_conflicts_page_is_accessible(): void
     {
-        $this->post('/admin/login', [
-            'username' => 'admin',
-            'password' => 'AdminPass123!',
+        Http::fake([
+            '*/v1/conflicts' => Http::response(['success' => true, 'data' => ['conflicts' => []]], 200),
+            '*/v1/deliveries' => Http::response(['success' => true, 'data' => []], 200),
         ]);
 
-        $response = $this->get('/admin/conflicts');
+        $response = $this->withSession([
+            'armada_access_token' => 'fake-admin-token',
+            'armada_user' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN'],
+        ])->get('/admin/conflicts');
 
         $response->assertStatus(200);
-        $response->assertSee('Penyelesaian Konflik Data Offline (Conflict Resolution)');
+        $response->assertSee('Resolusi Konflik Sinkronisasi & Peninjauan POD Pengiriman');
         $response->assertSee('Daftar Konflik Sinkronisasi Outbox & Status');
+    }
+
+    /**
+     * Test expired access token automatically refreshes and retries request
+     */
+    public function test_expired_access_token_auto_refreshes_and_retries_request(): void
+    {
+        Http::fake([
+            '*/v1/auth/refresh' => Http::response([
+                'success' => true,
+                'data' => [
+                    'accessToken' => 'fresh-access-token',
+                    'refreshToken' => 'fresh-refresh-token',
+                    'expiresIn' => 900,
+                ],
+            ], 200),
+            '*/v1/deliveries' => function ($request) {
+                if ($request->header('Authorization') === ['Bearer expired-token']) {
+                    return Http::response([
+                        'success' => false,
+                        'error' => ['code' => 'UNAUTHORIZED', 'message' => 'Unauthorized'],
+                    ], 401);
+                }
+
+                return Http::response([
+                    'success' => true,
+                    'data' => [
+                        [
+                            'id' => 'del-refreshed',
+                            'deliveryCode' => 'DO-REFRESH-OK',
+                            'status' => 'ASSIGNED',
+                            'routeMode' => 'MANUAL',
+                            'items' => [],
+                            'stops' => [],
+                        ],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        $response = $this->withSession([
+            'armada_access_token' => 'expired-token',
+            'armada_refresh_token' => 'valid-refresh-token',
+            'armada_user' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN'],
+        ])->get('/admin/deliveries');
+
+        $response->assertStatus(200);
+        $response->assertSee('DO-REFRESH-OK');
+        $response->assertDontSee('Unauthorized');
+        $response->assertSessionHas('armada_access_token', 'fresh-access-token');
+        $response->assertSessionHas('armada_refresh_token', 'fresh-refresh-token');
+    }
+
+    /**
+     * Test unrecoverable 401 session redirects cleanly to login
+     */
+    public function test_unrecoverable_unauthorized_session_redirects_to_login(): void
+    {
+        Http::fake([
+            '*/v1/auth/refresh' => Http::response([
+                'success' => false,
+                'error' => ['code' => 'UNAUTHORIZED', 'message' => 'Invalid refresh token'],
+            ], 401),
+            '*/v1/deliveries' => Http::response([
+                'success' => false,
+                'error' => ['code' => 'UNAUTHORIZED', 'message' => 'Unauthorized'],
+            ], 401),
+        ]);
+
+        $response = $this->withSession([
+            'armada_access_token' => 'dead-token',
+            'armada_refresh_token' => 'dead-refresh-token',
+            'armada_user' => ['id' => 'admin-1', 'username' => 'admin', 'role' => 'ADMIN'],
+        ])->get('/admin/deliveries');
+
+        $response->assertRedirect('/admin/login');
+        $response->assertSessionMissing('armada_access_token');
     }
 }

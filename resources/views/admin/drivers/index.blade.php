@@ -24,7 +24,7 @@
 <div class="data-card">
     <div class="card-header-bar">
         <h3 class="card-title">Daftar Pengemudi Terhubung</h3>
-        <a href="{{ route('admin.fleet.index') }}" class="btn btn-secondary btn-sm">Pantau di Peta</a>
+        <span class="card-subtitle">Pengemudi armada distribusi terdaftar</span>
     </div>
 
     <div class="table-responsive">
